@@ -1,0 +1,37 @@
+Development changes after the 2026-12-14 build of 1.6.1
+- Correct the MAE and RMSE fitness errors by dividing their sums by the number of grid positions.
+- Select the GA BIC+OverlapError candidate by (1 - Rho) * BIC / N + Rho * overlap.
+- Validate density error input lengths and prepare a common GA island target.
+- Specify a constant tournament size of four for FitnessSharingTournament.
+- Accept an initial island population, enable explicit concurrent initialization, and reject ModelSelectionFor in the island GA. The default initial strategy is direct initialization.
+- Preserve the master random stream in seeded serial island tasks and during diagnostic plots.
+- Remove the unused core-coverage diagnostics and the unused parallel setup helper.
+- Document the fitness equations, effective defaults and supported search arguments.
+- RMS4Mixture now reports the documented RMSE. Divide the previous absolute result by the square root of the grid size. Relative GUI scores are unchanged.
+- QQplot4Mixture method 3 skips an unused simulation. This changes subsequent random draws, including the sample above 100000 finite observations.
+- Reuse the validated component order in quantile searches and Bayes decision boundaries.
+- Document the existing omission of missing and nonpositive densities in LogLikelihood4Mixture.
+
+AdaptLGT 1.6.1 (2026-12-14)
+- Use exact one-dimensional k-means through FCPS for the second combined start and split proposals.
+- Stop each local refinement on exact repetition of a full step-size cycle. Record actual calls and keep all other proposal limits unchanged.
+- Reuse the weighted component probabilities of the combined histogram for overlap. Floating-point differences can alter the search path.
+- Prepare the parameter map once for fixed GA and Xega structures. Keep the fitness rules, search budgets and public interfaces.
+- Use Freedman-Diaconis binning by default in the GUI and remove Scott as a selectable fitting method.
+
+AdaptLGT 1.6.0 (2026-11-29)
+- Remove unused local-search variants and dead calculations; share unchanged fitness, ICL and GA tournament calculations.
+- Skip diagnostic core-overlap calculations during combined fitness evaluation; retain the complete diagnostic output on request.
+- Preserve both optimizers, model selection/optimization, K-means choices, search budgets and all active objective settings.
+- Require positive mixture density at every training observation in combined search and its single-family reference; check support in constant time with respect to sample size. No new tuning parameter or overlap penalty.
+- Recover failed finite CRPS integration intervals by one bisection after observation-kink refinement, accepting only two converged halves.
+- Stabilize combined search with the best cached epoch candidate per component count, collected identically for serial and parallel islands.
+- Share the existing local budget between two different component counts; check family alternatives before and after all admissible component splits.
+- Retain the fitness, lambda, histogram and width rules, evolutionary budgets and original search policy. Return archive provenance and per-candidate local-search diagnostics.
+
+Initial combined-search checkpoint (2026-11-24)
+- Add opt-in SelectMixtureXega(Search="combined") using the existing search engine.
+- Preserve the evaluated normalized continuous-histogram/area objective at fixed lambda 0.5, minimum 40 bins, spread/FWHM resolution limits and occupied-bin ownership.
+- Add heterogeneous islands, FCPS Forgy initialization in restart 2, and budgeted parameter/split/family refinement without BIC pruning.
+- Preserve original search/GA defaults and single-survivor loss 10000.
+- Return exact local budgets, evolutionary evaluation counts and fitted-reference provenance.

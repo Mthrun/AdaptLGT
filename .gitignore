@@ -1,0 +1,27 @@
+# R and RStudio sessions
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+.Renviron
+Rplots.pdf
+
+# Local tools and operating systems
+.positai/
+.claude/
+.DS_Store
+Thumbs.db
+.svn/
+
+# Compiled objects and package builds
+/src/*.o
+/src/*.so
+/src/*.dll
+/src/*.dylib
+/src/*.a
+/src/symbols.rds
+/build/partial.rdb
+/AdaptLGT.Rcheck/
+/AdaptLGT_*.tar.gz
+/AdaptLGT_*.tgz
+/AdaptLGT_*.zip

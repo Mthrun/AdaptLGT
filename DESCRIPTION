@@ -1,0 +1,21 @@
+Package: AdaptLGT
+Type: Package
+Title: Interactive fitting of mixture models
+Version: 1.6.2
+Date: 2026-12-19
+Authors@R: c(person("Luca", "Brinkmann",role=c("aut","rev")),person("Michael", "Thrun", email= "m.thrun@gmx.net",role=c("aut","cre","cph"), comment = c(ORCID = "0000-0001-9542-5543")))
+Maintainer: Michael Thrun <m.thrun@gmx.net>
+Description: Interactive and non-interactive fitting of univariate mixture models
+    with consistent named component parameters and mode-ordered output.
+Imports: ggplot2, GA, graphics, grDevices, stats, utils, Rcpp,
+        DataVisualizations, shiny, shinybusy, plotly, e1071, diptest,
+        AdaptGauss, foreach, doParallel, parallel, xega (>= 0.9.1.0),
+        xegaDfGene, xegaGaGene (>= 1.0.0.7), xegaPopulation (>=
+        1.0.0.15), xegaSelectGene (>= 1.0.0.4)
+Suggests: knitr, sn, FCPS (>= 1.5.1), Ckmeans.1d.dp
+LinkingTo: Rcpp
+License: GPL-3
+URL: https://www.deepbionics.org/
+Encoding: UTF-8
+VignetteBuilder: knitr
+NeedsCompilation: yes

@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use AdaptLGT, please cite this software."
+type: software
+title: "AdaptLGT: Interactive fitting of mixture models"
+version: "1.6.2"
+authors:
+  - family-names: Brinkmann
+    given-names: Luca
+  - family-names: Thrun
+    given-names: Michael
+    orcid: "https://orcid.org/0000-0001-9542-5543"
+repository-code: "https://github.com/Mthrun/AdaptLGT"
+url: "https://www.deepbionics.org/"
+license: GPL-3.0-only

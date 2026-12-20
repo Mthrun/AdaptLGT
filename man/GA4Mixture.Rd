@@ -76,7 +76,8 @@ GA4Mixture(Data, DisTypes=NULL, StartConfig=NULL, Monitor=1,
 The result is a list containing the GA object, mode-sorted \code{DistParams}, aligned \code{StartConfig}, and \code{KeptComponentGeneblockIndices} mapping the returned components back to original chromosome ComponentGeneblocks.}
 \details{
 For a fixed composition, the GA prepares the weight and parameter indices once.
-GA and original-mode Xega use \code{fitnessMixture} after decoding their genotypes.
+The GA and \code{\link{SelectMixtureXega}} with \code{Search="DE_GAfitness"}
+use \code{fitnessMixture} after decoding their genotypes.
 This function receives physical \code{DistParams}, the prepared target and the total number of chromosome blocks.
 Positive \code{Lambda} takes precedence over \code{Rho}.
 One active component in a larger pool has error 10000 when Lambda is positive.

@@ -1,4 +1,4 @@
-# Combined histogram search for SelectMixtureXega(Search="combined").
+# Normalized Density Error and Overlap (NDO) for DE_NDO_withLocalSearch (alias "combined").
 .combinedPrepare = function(Data, BinningMethod) {
   # Prepare bin counts, density support points and spread bounds for the training data.
   # Data [1:N] contains finite observations. BinningMethod accepts "FD"

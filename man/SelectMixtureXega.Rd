@@ -1,7 +1,12 @@
 \name{SelectMixtureXega}
 \alias{SelectMixtureXega}
 \title{Joint real-valued differential evolution for a mixture start configuration}
-\description{Joint real-valued differential evolution for a mixture start configuration.}
+\description{
+Select a mixture structure and fit its parameters with real-valued island
+differential evolution (DE). Choose the fitness function of the genetic
+algorithm (GA) or Normalized Density Error and Overlap (NDO) with local search.
+Both modes use DE to generate candidates.
+}
 \usage{
 SelectMixtureXega(Data, DisTypes=NULL, Types=NULL, OptionalDisTypes=NULL,
     MinComponents=max(1L,length(DisTypes)), MaxComponents=max(3L,length(DisTypes)),
@@ -10,53 +15,63 @@ SelectMixtureXega(Data, DisTypes=NULL, Types=NULL, OptionalDisTypes=NULL,
     Seed=NULL, MaxModels=1000L, Verbose=TRUE, nrCores=NULL, Elitism=0.1,
     FitnessFunction="chisquare", BinningMethod="FD", Rho=0, Lambda=0,
     ParetoRadiusOrPDE=NULL, LambdaStart=Lambda, LambdaEnd=Lambda, WeightFloor=0.01,
-    Search=c("original", "combined"), LocalBudget=50000L)
+    Search=c("DE_GAfitness", "DE_NDO_withLocalSearch", "original", "combined"),
+    LocalBudget=50000L)
 }
 \arguments{
-  \item{Search}{(Optional) Search policy. Default \code{"original"} uses GA fitness and optional BIC removal. \code{"combined"} uses normalized histogram loss and local refinement.}
-  \item{LocalBudget}{(Optional) Upper limit on additional candidate evaluations for combined search, an integer of at least 10 (default 50000 in total). The two best archived candidates with different component counts share this budget; a sole available count receives all of it. Within each candidate's share, ten percent refine the parent, forty percent are shared by admissible split proposals, and the remaining family budget is divided between passes before and after splitting. Integer remainders are retained. Invalid proposals count. Unavailable proposals allocate their budget to the parent. Unused calls are never transferred between proposals. Unused in original mode.}
+  \item{Search}{(Optional) \code{"DE_GAfitness"} (default, GA fitness mode)
+  uses \code{\link{fitnessMixture}} and can remove small optional components by BIC.
+  \code{"DE_NDO_withLocalSearch"} (NDO mode) gives equal weight to normalized
+  density error and weighted component overlap. It refines candidates locally.
+  Earlier scripts can still use \code{"original"} for \code{"DE_GAfitness"}
+  or \code{"combined"} for \code{"DE_NDO_withLocalSearch"}.
+  In the source code, \code{.combinedScore} evaluates NDO.
+  The function \code{.combinedLocalSearch} performs the local search.}
+  \item{LocalBudget}{(Optional) Upper limit on additional candidate evaluations for NDO mode, an integer of at least 10 (default 50000 in total). The two best archived candidates with different component counts share this budget; a sole available count receives all of it. Within each candidate's share, ten percent refine the parent, forty percent are shared by admissible split proposals, and the remaining family budget is divided between passes before and after splitting. Integer remainders are retained. Invalid proposals count. Unavailable proposals allocate their budget to the parent. Unused calls are never transferred between proposals. Unused in GA fitness mode.}
   \item{Data}{\code{[1:N]} Finite numeric vector with at least two distinct values.}
   \item{DisTypes}{(Optional) \code{[1:r]} Character vector of r required components. Each copy remains active.
-  Repeat codes for multiple copies. The default \code{NULL} requires none. Original search accepts
+  Repeat codes for multiple copies. The default \code{NULL} requires none. GA fitness mode accepts
   \code{"n"} (normal or Gaussian),
   \code{"lnls"} (mirrored left-skewed log-normal),
   \code{"lnrs"} (right-skewed log-normal),
   \code{"t"} (location-scale Student t),
-  \code{"tn"} (noncentral t). Combined mode requires an empty \code{DisTypes} (\code{NULL} or \code{character()}).}
+  \code{"tn"} (noncentral t). NDO mode requires an empty \code{DisTypes} (\code{NULL} or \code{character()}).}
   \item{Types}{(Optional) \code{[1:f]} Character vector of f repeatable families.
-  Use \code{"n"}, \code{"lnls"}, \code{"lnrs"}, \code{"t"} or, in original mode only, \code{"tn"} as defined under \code{DisTypes}.
-  In original mode, omission gives the first four families for empty \code{DisTypes} and \code{character()} otherwise.
-  Explicit \code{NULL} supplies no repeatable families. See \code{OptionalDisTypes} for the combined default.}
+  Use \code{"n"}, \code{"lnls"}, \code{"lnrs"}, \code{"t"} or, in GA fitness mode only, \code{"tn"} as defined under \code{DisTypes}.
+  In GA fitness mode, omission gives the first four families for empty \code{DisTypes} and \code{character()} otherwise.
+  Explicit \code{NULL} supplies no repeatable families. See \code{OptionalDisTypes} for the NDO default.}
   \item{OptionalDisTypes}{(Optional) \code{[1:q]} Character vector of q optional component copies. Each occurrence permits one copy.
-  Use \code{"n"}, \code{"lnls"}, \code{"lnrs"}, \code{"t"} or, in original mode only, \code{"tn"} as defined under \code{DisTypes}.
-  Omit \code{Types} when supplying a pool. Original mode defaults to \code{NULL}.
-  When both arguments are omitted, combined mode offers four \code{"n"} and two each of \code{"lnls"}, \code{"lnrs"} and \code{"t"}.}
-  \item{MinComponents}{(Optional) Minimum valid ACTIVE count; default max(1,length(DisTypes)).}
-  \item{MaxComponents}{(Optional) Maximum active count. The default is \code{max(3,length(DisTypes))} in original mode and 9 in combined mode.}
-  \item{MinWeight}{(Optional) Upper weight threshold in [0,1) for final optional-component removal in original mode (default 0.06). At each step, test each eligible removal and accept the largest decrease in training BIC only if it exceeds 1e-5 * max(1, abs(current BIC)). Renormalize retained weights; keep all distribution parameters fixed. Required components and MinComponents remain protected. Set below WeightFloor to disable removal.}
+  Use \code{"n"}, \code{"lnls"}, \code{"lnrs"}, \code{"t"} or, in GA fitness mode only, \code{"tn"} as defined under \code{DisTypes}.
+  Omit \code{Types} when supplying a pool. GA fitness mode defaults to \code{NULL}.
+  When both arguments are omitted, NDO mode offers four \code{"n"} and two each of \code{"lnls"}, \code{"lnrs"} and \code{"t"}.}
+  \item{MinComponents}{(Optional) Minimum active count. The default is 2 in NDO mode and
+  \code{max(1L,length(DisTypes))} in GA fitness mode. The single-family reference for normalization
+  remains available for every minimum.}
+  \item{MaxComponents}{(Optional) Maximum active count. The default is \code{max(3,length(DisTypes))} in GA fitness mode and 9 in NDO mode.}
+  \item{MinWeight}{(Optional) Upper weight threshold in [0,1) for final optional-component removal in GA fitness mode (default 0.06). At each step, test each eligible removal and accept the largest decrease in training BIC only if it exceeds 1e-5 * max(1, abs(current BIC)). Renormalize retained weights; keep all distribution parameters fixed. Required components and MinComponents remain protected. Set below WeightFloor to disable removal.}
   \item{WeightFloor}{(Optional) Minimum active weight in (0,1] (default 0.01). This bound applies during initialization, evolution and output, independently of Lambda. The largest allowed structure must satisfy K * WeightFloor <= 1.}
-  \item{NrIslands}{(Optional) Number of subpopulations (default 4). Combined mode accepts only 4.}
-  \item{PopulationSize}{(Optional) Total population. Combined mode defaults to 400. In original mode, the default is 100 times the maximum active component count. The algorithm increases the original-mode default if necessary to initialize every structure. Each island uses max(10,floor(PopulationSize/NrIslands)) individuals.}
-  \item{Generations}{(Optional) Generations per start. \code{NULL} gives 200 times the maximum active count in original mode or 750 in combined mode.}
-  \item{Restarts}{(Optional) Independent searches with a new population each. Original mode defaults to 1. Combined mode uses 2 when omitted and accepts only 2.}
-  \item{MigrationIter}{(Optional) Generations per migration epoch. The default is 50 in original mode and 25 in combined mode. The final epoch can be shorter.}
+  \item{NrIslands}{(Optional) Number of subpopulations (default 4). NDO mode accepts only 4.}
+  \item{PopulationSize}{(Optional) Total population. NDO mode defaults to 400. In GA fitness mode, the default is 100 times the maximum active component count. The algorithm increases the GA fitness mode default if necessary to initialize every structure. Each island uses max(10,floor(PopulationSize/NrIslands)) individuals.}
+  \item{Generations}{(Optional) Generations per start. \code{NULL} gives 200 times the maximum active count in GA fitness mode or 750 in NDO mode.}
+  \item{Restarts}{(Optional) Independent searches with a new population each. GA fitness mode defaults to 1. NDO mode uses 2 when omitted and accepts only 2.}
+  \item{MigrationIter}{(Optional) Generations per migration epoch. The default is 50 in GA fitness mode and 25 in NDO mode. The final epoch can be shorter.}
   \item{MigrationRate}{(Optional) Migrating island fraction [0,1), default 0.1; 0 disables it.}
   \item{ScaleFactor}{(Optional) DE mutation multiplier (0,2], default 0.6.}
   \item{CrossoverSwap}{(Optional) DE coordinate-swap probability (0,1), default 0.5.}
   \item{Seed}{(Optional) NULL or nonnegative integer; preassigned task seeds.}
   \item{MaxModels}{(Optional) Initialization structure-count limit, default 1000.}
   \item{Verbose}{(Optional) TRUE/1 (default): master epoch progress, fitness/error and current Lambda; 2 also prints worker generation progress. FALSE/0 suppresses progress, not errors/warnings.}
-  \item{nrCores}{(Optional) Worker count, capped at \code{NrIslands}. \code{NULL} selects \code{max(1,detectCores()-1)} in original mode and one worker in combined mode.}
+  \item{nrCores}{(Optional) Worker count, capped at \code{NrIslands}. \code{NULL} selects \code{max(1,detectCores()-1)} in GA fitness mode and one worker in NDO mode.}
   \item{Elitism}{(Optional) Fraction protected from immigration, default 0.1; within generations DE uses Best acceptance/single-best elitism.}
-  \item{FitnessFunction}{(Optional) In original mode, \code{"chisquare"} (default) uses modified chi-square error.
+  \item{FitnessFunction}{(Optional) In GA fitness mode, \code{"chisquare"} (default) uses modified chi-square error.
   \code{"mae"} and \code{"rmse"} use mean absolute and root mean squared density error, respectively.
-  Combined mode requires \code{"chisquare"} and uses normalized histogram error. See \link{fitnessMixture}.}
-  \item{BinningMethod}{(Optional) "FD" (default, Freedman-Diaconis), "riskmin", or a positive bin count. "riskmin" uses \code{riskMinCVforBinNr(Data)$mbest} for risk-minimization cross-validation. With fewer than 15 occupied bins, original mode uses PDE-based counts. Combined mode uses 40 to 120 histogram bins.}
+  NDO mode requires \code{"chisquare"} and uses normalized histogram error. See \link{fitnessMixture}.}
+  \item{BinningMethod}{(Optional) "FD" (default, Freedman-Diaconis), "riskmin", or a positive bin count. "riskmin" uses \code{riskMinCVforBinNr(Data)$mbest} for risk-minimization cross-validation. With fewer than 15 occupied bins, GA fitness mode uses PDE-based counts. NDO mode uses 40 to 120 histogram bins.}
   \item{Rho}{(Optional) Overlap coefficient [0,1], default 0; ignored where Lambda>0.}
-  \item{Lambda}{(Optional) Constant coefficient in [0,1] (original default 0). Combined mode fixes Lambda at 0.5 and Rho at 0. Use either Lambda OR LambdaStart/LambdaEnd, not both.}
-  \item{ParetoRadiusOrPDE}{(Optional) In original mode, \code{NULL} (default), a positive radius or a list of aligned \code{kernels} and \code{paretoDensity} vectors \code{[1:g]} for g grid points. The master prepares one target for all islands. The default radius estimation uses at most 5000 observations.}
+  \item{Lambda}{(Optional) Constant coefficient in [0,1] (default 0 in GA fitness mode). NDO mode fixes Lambda at 0.5 and Rho at 0. Use either Lambda OR LambdaStart/LambdaEnd, not both.}
+  \item{ParetoRadiusOrPDE}{(Optional) In GA fitness mode, \code{NULL} (default), a positive radius or a list of aligned \code{kernels} and \code{paretoDensity} vectors \code{[1:g]} for g grid points. The master prepares one target for all islands. The default radius estimation uses at most 5000 observations.}
   \item{LambdaStart}{(Optional) First-epoch coefficient (defaults to Lambda).}
-  \item{LambdaEnd}{(Optional) Last-epoch target coefficient (defaults to Lambda). As in GA4MixtureIslands: seq(LambdaStart,LambdaEnd, length.out=ceiling(Generations/MigrationIter)). A single epoch uses LambdaStart (R's seq behavior). Every island has the SAME Lambda within an epoch. Original mode defaults to zero overlap regularization and retains the weight floor and BIC removal rule. Combined mode uses 0.5 throughout.}
+  \item{LambdaEnd}{(Optional) Last-epoch target coefficient (defaults to Lambda). As in GA4MixtureIslands: seq(LambdaStart,LambdaEnd, length.out=ceiling(Generations/MigrationIter)). A single epoch uses LambdaStart (R's seq behavior). Every island has the SAME Lambda within an epoch. GA fitness mode defaults to zero overlap regularization and retains the weight floor and BIC removal rule. NDO mode uses 0.5 throughout.}
 }
 \value{A list with the following fields and the search diagnostics.
 \describe{
@@ -68,18 +83,35 @@ SelectMixtureXega(Data, DisTypes=NULL, Types=NULL, OptionalDisTypes=NULL,
   \item{\code{InitialPopulation}, \code{FinalPopulation}}{Each contains a genotype matrix \code{[1:P,1:d]} for P stored individuals and d genes, with metadata in row order.}
   \item{\code{BestFitness}}{The returned model, genotype and fitness.}
   \item{\code{EvolutionWinner}}{The final evolutionary winner before BIC removal or local refinement.}
-  \item{\code{Pruning}}{In original mode, BIC before and after removal, relative tolerance and accepted steps. The steps include the chromosome block IDs and removed weights.}
+  \item{\code{Pruning}}{In GA fitness mode, BIC before and after removal, relative tolerance and accepted steps. The steps include the chromosome block IDs and removed weights.}
   \item{\code{ModelTable}}{Summary of the final evolutionary population.}
+  \item{\code{Settings$Search}}{The current search name, even if the caller used an earlier name.}
+  \item{\code{AllEpochs}}{One row per start, epoch and island. \code{StartFitness} and
+  \code{Fitness} give the best fitness before and after the evolutionary steps at the same Lambda.}
+  \item{\code{PopulationHistory}}{Counts per structure and start at generation zero and each
+  epoch boundary, before migration. See \code{\link{PlotXegaConvergence}}.}
+  \item{\code{Timing}}{Named list of elapsed seconds on the master.
+  \code{Preparation} includes the target and reference. \code{Initialization} includes all starts.
+  \code{Evolution} includes communication and epoch records. \code{Migration} measures exchanges.
+  \code{LocalSearch} measures local refinement in NDO mode. Unused phases have zero duration.
+  \code{Total} also includes worker setup and shutdown, final selection and output assembly.
+  The phase times need not sum to the total.}
   \item{\code{Components$WeightBeforePruning}}{Component weights of the evolutionary winner.}
 }
 }
 \details{
-\strong{Combined search.}
-The following applies only to \code{Search="combined"}. Omitted budgets use two
+\strong{Normalized Density Error and Overlap (NDO) with local search.}
+
+For a feasible mixture with at least two components, the loss is \eqn{L = 0.5 D / D_0 + 0.5 A}.
+Here \eqn{D} is the histogram density error. The best feasible single-family
+reference fit gives \eqn{D_0}. The term \eqn{A} measures weighted component
+overlap on the same histogram. Fitness is \eqn{-L}.
+
+The following applies only to \code{Search="DE_NDO_withLocalSearch"}. Omitted budgets use two
 starts of 750 generations, total population 400, four heterogeneous islands,
 migration every 25 generations, and one worker. Omitted family controls use
-n (four copies), t (two), lnls (two), lnrs (two), with at most nine active
-components and a 1 percent weight floor. Required components are
+n (four copies), t (two), lnls (two), lnrs (two), with two to nine active
+components by default and a 1 percent weight floor. Required components are
 currently unsupported in this mode; the allowed families are n/t/lnls/lnrs.
 Two starts and four islands are required. Generation and local budgets can be
 reduced explicitly for technical checks.
@@ -98,13 +130,14 @@ by the lowest error found when fitting a single allowed distribution under
 the same bounds and training-support condition. The loss is one half this normalized error plus one half
 the combined histogram overlap error. Both terms use the same matrix
 of weighted component probabilities for the histogram bins. Lambda is fixed at 0.5, Rho at
-zero. A single surviving component retains loss 10000. This mode does not
+zero. Only an explicit \code{MinComponents=1} permits a single surviving
+component in NDO mode. Such a candidate retains loss 10000. This mode does not
 perform the user's preceding normal-QQ-plot screening automatically.
 
 The first start uses perturbed centers across the data range. The second uses
 \code{FCPS::kmeansClustering} with \code{Type="Ckmeans.1d.dp"} for one exact
 univariate k-means solution per component count above one. The one-component
-center is the training mean. Combined search requires \pkg{FCPS} 1.5.1 or later,
+center is the training mean. NDO mode requires \pkg{FCPS} 1.5.1 or later,
 \pkg{Ckmeans.1d.dp} and at least as many distinct training values as the
 maximum component count. Only the clustering step minimizes the within-cluster
 sum of squares. Evolution continues to use the mixture loss.
@@ -127,7 +160,7 @@ they are not successive splits of the same model. A second family pass follows.
 Within each family pass, replacements originate from the same accepted parent
 and do not cascade. Each branch retains its best feasible state under the same
 training loss; the branch with lowest final loss is returned, with first-row
-order resolving exact ties. No BIC pruning follows combined search. No test
+order resolving exact ties. NDO mode uses no BIC pruning. No test
 observations select a candidate.
 
 After bounded optimization the local search polls the coordinates, halving
@@ -150,9 +183,11 @@ bounds and fitted reference needed for fitness replay. \code{EvolutionWinner}
 remains the pre-refinement model; top-level model, fitness and genotype fields
 describe the final refined model. \code{ModelTable} continues to describe the
 final evolutionary population, which may lack the refined composition.
-The following fitness and BIC details apply to original mode.
 
-GA and Xega use \code{fitnessMixture} after decoding their genotypes.
+\strong{DE_GAfitness.}
+
+The following fitness and BIC details apply only to \code{Search="DE_GAfitness"}.
+The genetic algorithm and this DE mode both use \code{fitnessMixture} after decoding their genotypes.
 The function receives physical \code{DistParams}, the prepared target and the
 total number of chromosome blocks. Positive \code{Lambda} takes precedence over
 \code{Rho}. One active component in a larger pool has error 10000 when Lambda is positive.
@@ -198,15 +233,17 @@ DistParams = list(
 )
 \dontrun{
 x = RandomMixture(DistParams, 200)
-Fit = SelectMixtureXega(x, OptionalDisTypes = c("n", "n", "t"),
+Fit = SelectMixtureXega(x, Search="DE_GAfitness", OptionalDisTypes = c("n", "n", "t"),
   MaxComponents = 3, PopulationSize = 40, Generations = 4,
   NrIslands = 2, nrCores = 1, MigrationIter = 2,
   LambdaStart = 0.1, LambdaEnd = 0.05, Seed = 42)
 Fit$DistParams
-# Combined search with a short evaluation budget for this example.
-Combined = SelectMixtureXega(x, Search="combined", Generations=4,
+# Use Normalized Density Error and Overlap (NDO) with a small evaluation budget.
+NDO = SelectMixtureXega(x, Search="DE_NDO_withLocalSearch", Generations=4,
   LocalBudget=500, Seed=42, Verbose=FALSE)
-Combined$DistParams
+NDO$DistParams
+NDO$Timing
+PlotXegaConvergence(NDO)
 }
 }
 \keyword{models}

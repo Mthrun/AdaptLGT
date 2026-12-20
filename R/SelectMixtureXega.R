@@ -82,6 +82,7 @@
   # PopulationFitness    [1:P] Cached fitness for P survivors. Higher fitness is better.
   # PopulationModelIDs   Current expressed structure ID per surviving individual.
   # Genotype, Phenotype  Best current individual (including its active structure).
+  # StartFitness         Best incoming fitness under the current epoch objective.
   # Fitness              Verified -SimilarityError of that best individual.
   # Island, Seed         Task identifiers.
   #
@@ -173,6 +174,7 @@
   }
   # Evaluate new or invalidated individuals; unchanged cached scores are reused.
   PopulationState = xegaPopulation::xegaEvalPopulation(Task$Population, lF)
+  StartFitness = max(PopulationState$fit)
   # Generation zero checks the incoming population without an evolutionary step.
   # Then perform exactly EpochGenerations updates, retaining the same population.
   for (Generation in seq.int(0L, Task$EpochGenerations)) {
@@ -238,11 +240,11 @@
   Direct = 0L
   if (!is.null(Environment$CombinedPrepared)) {
     Score = .combinedScore(Phenotype$DistParams, Environment$CombinedPrepared)
-    if (!isTRUE(all.equal(-Score$Loss,Fitness,tolerance=1e-12))) stop("Combined epoch replay differs.")
+    if (!isTRUE(all.equal(-Score$Loss,Fitness,tolerance=1e-12))) stop("NDO epoch replay differs.")
     Direct = 1L
   }
   out=list(Population = PopulationState$pop, PopulationFitness = PopulationState$fit,
-    PopulationModelIDs = PopulationModelIDs,
+    PopulationModelIDs = PopulationModelIDs, StartFitness = StartFitness,
     Genotype = Genotype, Phenotype = Phenotype, Fitness = Fitness,
     Seed = Task$Seed, Island = Task$Island, Evaluations = EvaluationCounter$Calls,
     DirectEvaluations = Direct, ScaleFactor = Evolution$ScaleFactor, CrossoverSwap = Evolution$CrossoverSwap)
@@ -265,7 +267,7 @@
   # DisTypes             [1:r] Character vector of r required components.
   #                      Codes are "n" (normal), "lnls" (mirrored log-normal),
   #                      "lnrs" (right-skewed log-normal), "t" (location-scale t)
-  #                      and "tn" (noncentral t, original search only).
+  #                      and "tn" (noncentral t, GA fitness mode only).
   # Types                [1:f] Repeatable families from the same codes.
   # OptionalDisTypes     NULL or [1:q] finite pool of those codes, including copies.
   # MinComponents,       Lower and upper ACTIVE component counts.
@@ -434,7 +436,8 @@
   # Seed                 Preassigned initialization seed. The caller selects the
   #                      RNG kind; SelectMixtureXega uses L'Ecuyer-CMRG.
   # CentersByK           (Optional) Training centers [1:k] for each count k in the second
-  #                      combined start (default NULL).
+  #                      start of the Normalized Density Error and Overlap (NDO) search
+  #                      (default NULL).
   #
   # OUTPUT
   # Population           [1:PopulationSize] List of xega individuals with evaluated=FALSE.
@@ -753,52 +756,58 @@ SelectMixtureXega = function(
     FitnessFunction = "chisquare", BinningMethod = "FD",
     Rho = 0, Lambda = 0, ParetoRadiusOrPDE = NULL,
     LambdaStart = Lambda, LambdaEnd = Lambda, WeightFloor = 0.01,
-    Search = c("original", "combined"), LocalBudget = 50000L) {
+    Search = c("DE_GAfitness", "DE_NDO_withLocalSearch", "original", "combined"),
+    LocalBudget = 50000L) {
   # V=SelectMixtureXega(Data, OptionalDisTypes=c("n", "n", "t"),
   #                    LambdaStart=0.1, LambdaEnd=0.05);
   #
   # DESCRIPTION
   # Find a mixture with differential evolution across mixed island populations.
-  # In original mode, use GA fitness and optionally remove small components by BIC.
-  # In combined mode, use normalized histogram loss and local refinement.
+  # Both modes use island differential evolution (DE).
+  # DE_GAfitness uses the fitness function of the genetic algorithm (GA).
+  # It can remove small optional components by BIC after evolution.
+  # The Normalized Density Error and Overlap (NDO) score weights both terms equally.
+  # DE_NDO_withLocalSearch uses this score and refines candidates locally.
   #
   # INPUT
   # Data                 [1:N] Finite numeric observations with at least two distinct values.
   # DisTypes             (Optional) [1:r] Character codes for r components that must stay active.
   #                      Repeat codes for multiple copies. NULL (default) requires none.
-  #                      Combined search requires NULL or character().
+  #                      NDO mode requires NULL or character().
   #                      "n" - normal (Gaussian)
   #                      "lnls" - left-skewed (mirrored) log-normal
   #                      "lnrs" - right-skewed log-normal
   #                      "t" - location-scale Student t
-  #                      "tn" - noncentral t (original search only)
+  #                      "tn" - noncentral t (GA fitness mode only)
   # Types                (Optional) [1:f] Character vector of f repeatable families from the codes above.
-  #                      Use "n", "lnls", "lnrs", "t" or, in original mode only, "tn".
-  #                      Omit for "n", "lnls", "lnrs", "t" in original mode with empty DisTypes.
+  #                      Use "n", "lnls", "lnrs", "t" or, in GA fitness mode only, "tn".
+  #                      Omit for "n", "lnls", "lnrs", "t" in GA fitness mode with empty DisTypes.
   #                      With required components, omission gives character().
   #                      Explicit NULL supplies no repeatable families.
   # OptionalDisTypes     (Optional) [1:q] Character vector of q optional copies.
-  #                      Use "n", "lnls", "lnrs", "t" or, in original mode only, "tn".
+  #                      Use "n", "lnls", "lnrs", "t" or, in GA fitness mode only, "tn".
   #                      Each occurrence permits one copy. Omit Types when supplying this vector.
-  #                      Original mode defaults to NULL. When both pools are omitted,
-  #                      combined mode offers four "n" and two each of "lnls", "lnrs", "t".
-  # MinComponents        (Optional) Minimum valid ACTIVE count; default max(1,length(DisTypes)).
-  # MaxComponents        (Optional) Maximum active count. Default max(3,length(DisTypes)) in original mode,
-  #                      9 in combined mode.
-  # MinWeight            (Optional) Weight threshold in [0,1) for BIC removal in original mode
+  #                      GA fitness mode defaults to NULL. When both pools are omitted,
+  #                      NDO mode offers four "n" and two each of "lnls", "lnrs", "t".
+  # MinComponents        (Optional) Minimum active count. The default is 2 in NDO mode
+  #                      and max(1,length(DisTypes)) in GA fitness mode. The single-family
+  #                      reference for normalization is independent of this limit.
+  # MaxComponents        (Optional) Maximum active count. Default max(3,length(DisTypes)) in GA fitness mode,
+  #                      9 in NDO mode.
+  # MinWeight            (Optional) Weight threshold in [0,1) for BIC removal in GA fitness mode
   #                      (default 0.06).
   #                      Remove only if training BIC decreases. Required copies remain.
   # WeightFloor          (Optional) Minimum active weight in (0,1] at any Lambda (default 0.01).
-  # NrIslands            (Optional) Number of subpopulations (default 4). Combined mode accepts only 4.
-  # PopulationSize       (Optional) Total population. NULL selects 400 in combined mode.
-  #                      In original mode, NULL gives 100*K, increased as needed to seed all structures.
+  # NrIslands            (Optional) Number of subpopulations (default 4). NDO mode accepts only 4.
+  # PopulationSize       (Optional) Total population. NULL selects 400 in NDO mode.
+  #                      In GA fitness mode, NULL gives 100*K, increased as needed to seed all structures.
   #                      K is the maximum active count. Each island uses
   #                      max(10,floor(PopulationSize/NrIslands)) individuals.
-  # Generations          (Optional) Generations per start. NULL gives 200*K in original mode
-  #                      or 750 in combined mode.
-  # Restarts             (Optional) Independent searches with fresh populations. Default 1 in original mode.
-  #                      Combined mode uses 2 when omitted and accepts only 2.
-  # MigrationIter        (Optional) Generations per epoch (default 50 original, 25 combined).
+  # Generations          (Optional) Generations per start. NULL gives 200*K in GA fitness mode
+  #                      or 750 in NDO mode.
+  # Restarts             (Optional) Independent searches with fresh populations. Default 1 in GA fitness mode.
+  #                      NDO mode uses 2 when omitted and accepts only 2.
+  # MigrationIter        (Optional) Generations per epoch (default 50 for GA fitness, 25 for NDO).
   #                      Keep the last partial epoch.
   # MigrationRate        (Optional) Migrating island fraction [0,1), default 0.1; 0 disables it.
   # ScaleFactor          (Optional) DE mutation multiplier (0,2], default 0.6.
@@ -808,45 +817,47 @@ SelectMixtureXega = function(
   # Verbose              (Optional) TRUE/1 (default): master epoch progress, fitness/error and
   #                      current Lambda; 2 also prints worker generation progress.
   #                      FALSE/0 suppresses progress, not errors/warnings.
-  # nrCores              (Optional) NULL uses max(1,detectCores()-1) in original mode or 1 in combined mode.
+  # nrCores              (Optional) NULL uses max(1,detectCores()-1) in GA fitness mode or 1 in NDO mode.
   #                      NrIslands limits the worker count.
   # Elitism              (Optional) Fraction protected from immigration, default 0.1;
   #                      within generations DE uses Best acceptance/single-best elitism.
-  # FitnessFunction      (Optional) "chisquare" (default) uses modified chi-square error in original mode.
+  # FitnessFunction      (Optional) "chisquare" (default) uses modified chi-square error in GA fitness mode.
   #                      "mae" and "rmse" use mean absolute and root mean squared density error.
-  #                      Combined mode requires "chisquare" and normalizes histogram error.
+  #                      NDO mode requires "chisquare" and normalizes histogram error.
   # BinningMethod        (Optional) "FD" (default, Freedman-Diaconis), "riskmin" (risk cross-validation)
   #                      or a positive bin count.
-  #                      With fewer than 15 occupied bins, original mode uses PDE-based counts.
-  #                      Combined mode uses 40 to 120 histogram bins.
+  #                      With fewer than 15 occupied bins, GA fitness mode uses PDE-based counts.
+  #                      NDO mode uses 40 to 120 histogram bins.
   # Rho                  (Optional) Overlap coefficient [0,1], default 0; ignored where Lambda>0.
-  # Lambda               (Optional) Constant coefficient in [0,1] (default 0 in original mode).
+  # Lambda               (Optional) Constant coefficient in [0,1] (default 0 in GA fitness mode).
   #                      Use either Lambda OR LambdaStart/LambdaEnd, not both.
   # LambdaStart          (Optional) First-epoch coefficient (defaults to Lambda).
   # LambdaEnd            (Optional) Last-epoch coefficient (defaults to Lambda).
   #                      As in GA4MixtureIslands: seq(LambdaStart,LambdaEnd,
   #                      length.out=ceiling(Generations/MigrationIter)). A single
   #                      epoch uses LambdaStart (R's seq behavior). Every island
-  #                      uses the same Lambda within an epoch. Original mode defaults to 0
+  #                      uses the same Lambda within an epoch. GA fitness mode defaults to 0
   #                      and still enforces the weight floor and BIC removal rule.
-  #                      Combined mode fixes Lambda at 0.5 and Rho at 0.
-  # Search               (Optional) "original" (default) uses GA fitness and BIC removal.
-  #                      "combined" uses normalized histogram loss and local refinement.
-  # LocalBudget          (Optional) Maximum local evaluations in combined mode (integer >= 10, default 50000).
+  #                      NDO mode fixes Lambda at 0.5 and Rho at 0.
+  # Search               (Optional) "DE_GAfitness" (default) uses fitnessMixture.
+  #                      "DE_NDO_withLocalSearch" uses NDO and local refinement.
+  #                      Earlier names "original" and "combined" still select these modes,
+  #                      respectively. Settings$Search records the current name.
+  # LocalBudget          (Optional) Maximum local evaluations in NDO mode (integer >= 10, default 50000).
   # ParetoRadiusOrPDE    (Optional) NULL (default), a positive radius or a list with kernels [1:g] and
-  #                      paretoDensity [1:g] at the same g grid points in original mode.
+  #                      paretoDensity [1:g] at the same g grid points in GA fitness mode.
   #                      The master prepares one target. Radius estimation uses up to 5000 observations.
   #
   # OUTPUT
   # StartConfig          Bounds and block indices [1:k] for the k returned components.
   # DistParams           [1:k] Same mixture in mode order (median fallback).
-  # Fitness,            Final negative combined error and its positive counterpart.
+  # Fitness,            Negative loss and positive loss of the returned model.
   # SimilarityError
   # Genotype            [1:d] Real vector of d genes that replays the returned model.
   # RawWeights          [1:NrComponentGeneblocks] Weights for all blocks, including silent blocks.
   # BestFitness         Same returned model, genotype and fitness as the top-level fields.
   # EvolutionWinner     Winner before BIC removal or local refinement.
-  # Pruning             Original mode records BIC before and after removal and accepted steps.
+  # Pruning             GA fitness mode records BIC before and after removal and accepted steps.
   # SelectedModelID     Composition ID after BIC removal or local refinement.
   # Components          One row per returned component with block ID, family, required status,
   #                     raw and final weights.
@@ -858,7 +869,12 @@ SelectMixtureXega = function(
   # FinalPopulation
   # PopulationHistory   Structure counts at initialization and epoch boundaries;
   #                      Lambda labels identify the objective used in each row.
-  # AllEpochs, AllRuns   Task seeds, completed generations, Lambda and fitness.
+  # AllEpochs, AllRuns   Task seeds, Lambda and fitness. AllEpochs also gives completed
+  #                      generations and StartFitness for each island and epoch.
+  # Timing               List of elapsed seconds on the master. Preparation includes the
+  #                      target and reference. Initialization includes both starts if used.
+  #                      Evolution includes worker communication. Migration and LocalSearch
+  #                      are zero when unused. Total includes setup, cleanup and reporting.
   # FitnessData          Shared bins/PDE target; Lambda is the final ACTUAL value.
   # GenotypeLayout       Authoritative layout plus final Lambda for phenotype replay.
   #                      Includes composition metadata used during initialization.
@@ -867,10 +883,10 @@ SelectMixtureXega = function(
   #                      Selection/Initialization are output-only descriptions,
   #                      not input parameters or operator switches.
   # SearchComplete       All requested epochs completed; NOT proof of an optimum.
-  # LocalSearch          Combined-mode proposals, acceptance and exact evaluation counts.
-  # KArchive             Combined-mode best cached candidate per K at epoch boundaries,
+  # LocalSearch          NDO mode proposals, acceptance and exact evaluation counts.
+  # KArchive             NDO mode best cached candidate per K at epoch boundaries,
   #                      including final epochs; genotype, fitness and origin for replay.
-  # EvaluationCounts     Combined-mode evolution/local/reference counts, separately.
+  # EvaluationCounts     NDO mode evolution/local/reference counts, separately.
   # Stage                "start_configuration"; no later GUI-parameter fit.
   #
   # DETAILS
@@ -907,16 +923,22 @@ SelectMixtureXega = function(
   # After each Lambda change, reevaluate parents/elites/migrants before selection.
   # Start BIC removal from the highest final-population fitness across islands/restarts.
 
-  # Combined mode has a fixed overlap coefficient and separate local budget.
+  # NDO mode has a fixed overlap coefficient and separate local budget.
+  StartTime = proc.time()[["elapsed"]]
+  Timing = list(Preparation = 0, Initialization = 0, Evolution = 0, Migration = 0, LocalSearch = 0)
+  # Map each earlier name to its current name. The .combined* functions implement NDO.
   Search = match.arg(Search)
-  Combined = Search == "combined"
+  if (Search == "original") Search = "DE_GAfitness"
+  if (Search == "combined") Search = "DE_NDO_withLocalSearch"
+  Combined = Search == "DE_NDO_withLocalSearch"
   if (Combined) {
     if (!requireNamespace("FCPS", quietly=TRUE) || numeric_version(getNamespaceVersion("FCPS")) < "1.5.1" ||
         !requireNamespace("Ckmeans.1d.dp", quietly=TRUE))
-      stop('Search="combined" requires FCPS >= 1.5.1 and Ckmeans.1d.dp.')
-    if (length(DisTypes)) stop('Combined search currently supports optional n/t/lnls/lnrs components only.')
+      stop('Search="DE_NDO_withLocalSearch" requires FCPS >= 1.5.1 and Ckmeans.1d.dp.')
+    if (length(DisTypes)) stop('DE_NDO_withLocalSearch supports optional n/t/lnls/lnrs components only.')
     if (missing(OptionalDisTypes) && missing(Types))
       OptionalDisTypes = c('lnls','lnls','lnrs','lnrs','n','n','n','n','t','t')
+    if (missing(MinComponents)) MinComponents = 2L
     if (missing(MaxComponents)) MaxComponents = 9L
     if (is.null(PopulationSize)) PopulationSize = 400L
     if (is.null(Generations)) Generations = 750L
@@ -924,11 +946,11 @@ SelectMixtureXega = function(
     if (missing(MigrationIter)) MigrationIter = 25L
     if (is.null(nrCores)) nrCores = 1L
     if (is.null(Seed)) Seed = sample.int(.Machine$integer.max-1L,1L)
-    if (NrIslands != 4L || Restarts != 2L) stop('Combined search requires four islands and two starts.')
+    if (NrIslands != 4L || Restarts != 2L) stop('DE_NDO_withLocalSearch requires four islands and two starts.')
     if (FitnessFunction != 'chisquare' || Rho != 0 ||
         (!missing(Lambda) && Lambda != .5) ||
         (!missing(LambdaStart) && LambdaStart != .5) || (!missing(LambdaEnd) && LambdaEnd != .5))
-      stop('Combined search uses histogram fitness, fixed Lambda=0.5 and Rho=0.')
+      stop('DE_NDO_withLocalSearch requires histogram fitness, Lambda=0.5 and Rho=0.')
     Lambda = LambdaStart = LambdaEnd = .5
     if (length(LocalBudget)!=1L || !is.finite(LocalBudget) || LocalBudget<10L || LocalBudget!=floor(LocalBudget))
       stop('LocalBudget must be an integer >=10.')
@@ -1053,9 +1075,9 @@ SelectMixtureXega = function(
   CombinedPrepared = NULL
   if (Combined) {
     if (any(!GenotypeLayout$DisTypes %in% c('n','t','lnls','lnrs')))
-      stop('Combined search supports n/t/lnls/lnrs only.')
+      stop('DE_NDO_withLocalSearch supports n/t/lnls/lnrs only.')
     if (GenotypeLayout$MaxComponents > length(unique(Data)))
-      stop("Combined k-means initialization needs at least one distinct observation per component.")
+      stop("NDO k-means initialization needs at least one distinct observation per component.")
     CombinedPrepared = .combinedPrepare(Data,BinningMethod)
     GenotypeLayout = .combinedBounds(GenotypeLayout,CombinedPrepared)
     Reference = .combinedReference(Data,CombinedPrepared,GenotypeLayout)
@@ -1197,9 +1219,8 @@ SelectMixtureXega = function(
   if (Verbose > 0L && any(LambdaSchedule > 0) && Rho > 0)
     cat("In epochs with Lambda > 0, the fitness uses total overlap and ignores Rho.\n")
 
-  # Extend the authoritative layout without redefining its fields. Environment
-  # adds observations and scoring state; ONLY its Lambda changes between epochs.
-  Environment = c(GenotypeLayout, list(Data = as.double(Data)), FitnessData)
+  # Send only the layout and prepared target to each island. Keep Data on the master.
+  Environment = c(GenotypeLayout, FitnessData)
   TaskSeeds = sample.int(.Machine$integer.max, NrTasks, replace = FALSE)
   SeedIndex = 0L
   # With only one epoch there is no later generation that could use migrants.
@@ -1212,12 +1233,17 @@ SelectMixtureXega = function(
       NrStructures, ActualPopulationSize, NrIslands, IslandPopulationSize))
     cat(sprintf("One shared budget: %d generations/restart; %d restart(s); %d worker(s).\n",
       EffectiveGenerations, Restarts, nrCores))
-    cat(sprintf("Fitness = -%s error; Rho=%g; Lambda %g -> %g; optional pruning threshold=%g.\n",
-      FitnessFunction, Rho, LambdaSchedule[1L], FinalLambda, MinWeight))
-    if (Combined) cat("Combined local search follows evolution; no BIC pruning.\n") else
-      cat(sprintf("Active weight floor=%g at every Lambda; final optional removal uses training BIC without refitting.\n", WeightFloor))
+    if (Combined) {
+      cat(Search, "uses equal weights for normalized density error and overlap.\n")
+      cat("Local search follows evolution. No BIC pruning.\n")
+    } else {
+      cat(sprintf("%s uses %s error. Rho=%g, Lambda %g -> %g, optional pruning threshold=%g.\n",
+        Search, FitnessFunction, Rho, LambdaSchedule[1L], FinalLambda, MinWeight))
+      cat(sprintf("Active weight floor=%g at every Lambda. Optional removal uses training BIC without refitting.\n", WeightFloor))
+    }
     flush.console()
   }
+  Timing$Preparation = proc.time()[["elapsed"]] - StartTime
   # Create workers once, reuse them for every epoch/restart, and stop them on
   # success or error. One-core execution uses the same logic without a cluster.
   # Workers are separate R sessions: AdaptLGT and the xega dependencies must be
@@ -1260,6 +1286,7 @@ SelectMixtureXega = function(
   # A restart is an explicitly requested independent JOINT search. Initialization
   # occurs once here; migration epochs below only continue existing populations.
   for (Restart in seq_len(Restarts)) {
+    PhaseStart = proc.time()[["elapsed"]]
     Environment$Lambda = LambdaSchedule[1L]
     # Initialize the ENTIRE mixed population ONCE, before any DE updates.
     # Balanced structure IDs fill the population, then random assignment mixes
@@ -1298,8 +1325,10 @@ SelectMixtureXega = function(
         Restart, Restarts, sum(InitialCounts > 0L), NrStructures, ActualPopulationSize))
       flush.console()
     }
+    Timing$Initialization = Timing$Initialization + (proc.time()[["elapsed"]] - PhaseStart)
     GenerationCounter = 0L
     for (Epoch in seq_len(NrEpochs)) {
+      PhaseStart = proc.time()[["elapsed"]]
       # Changing Lambda changes both the objective and possibly the active phenotype.
       # Mark cached scores stale BEFORE any selection under the new objective.
       LambdaChanged = Environment$Lambda != LambdaSchedule[Epoch]
@@ -1347,6 +1376,7 @@ SelectMixtureXega = function(
           Island = Individual$Island, Seed = Individual$Seed,
           MigrationSeed = EpochSeeds[NrIslands + 1L], Generations = GenerationCounter,
           Structures = length(unique(Individual$PopulationModelIDs[Individual$PopulationModelIDs > 0L])),
+          StartFitness = Individual$StartFitness,
           Fitness = Individual$Fitness, SimilarityError = -Individual$Fitness)
         if (Verbose > 0L) cat(sprintf("  Island %d | %d structures alive | best fitness %.8g | error %.8g\n",
           Individual$Island, length(unique(Individual$PopulationModelIDs[Individual$PopulationModelIDs > 0L])),
@@ -1364,11 +1394,14 @@ SelectMixtureXega = function(
           Environment$Lambda, sum(PopulationCounts > 0L), NrStructures, BestEpochFitness))
         flush.console()
       }
+      Timing$Evolution = Timing$Evolution + (proc.time()[["elapsed"]] - PhaseStart)
       # Migration changes the next parents, not the score already reported for this
       # epoch. Skip it after the last update because there is no next epoch.
       if (MigrationEnabled && GenerationCounter < EffectiveGenerations) {
+        PhaseStart = proc.time()[["elapsed"]]
         IslandPopulations = .migratePopulation(Data, IslandResults,
           NrMigrants, NrElite, EpochSeeds[NrIslands + 1L])
+        Timing$Migration = Timing$Migration + (proc.time()[["elapsed"]] - PhaseStart)
       }
 
     }
@@ -1398,6 +1431,11 @@ SelectMixtureXega = function(
       Lambda = FinalLambda, Fitness = FinalFitness)
   }
 
+  # Keep the on.exit handler for errors. Include normal worker shutdown in Total.
+  if (!is.null(IslandCluster)) {
+    parallel::stopCluster(IslandCluster)
+    IslandCluster = NULL
+  }
   # ---- Final fitness selection ----------------------------------------------
   # The evolutionary loops are finished. Assemble the two final arrays needed
   # for selection, keeping record rows and genotype rows in the same order.
@@ -1439,7 +1477,9 @@ SelectMixtureXega = function(
       ModelID=vapply(Entries,function(E)E$ModelID,numeric(1)),
       Fitness=vapply(Entries,function(E)E$Fitness,numeric(1))),
       Genotypes=do.call(rbind,lapply(Entries,function(E)E$Genotype)),Entries=Entries)
+    PhaseStart = proc.time()[["elapsed"]]
     LocalSearch = .combinedLocalSearch(KArchive,GenotypeLayout,Data,CombinedPrepared,LocalBudget)
+    Timing$LocalSearch = proc.time()[["elapsed"]] - PhaseStart
     Genotype = LocalSearch$Genotype
     Pruning = list(Genotype=Genotype,Phenotype=expressPhenotype_Xega(Genotype,Environment),
       BICBefore=NA_real_,BICAfter=NA_real_,RelativeTolerance=NA_real_,Steps=data.frame())
@@ -1608,5 +1648,7 @@ SelectMixtureXega = function(
       paste(names(Phenotype$DistParams), collapse = " + "), Fitness, -Fitness, FinalLambda))
     flush.console()
   }
+  Timing$Total = proc.time()[["elapsed"]] - StartTime
+  SelectedConfiguration$Timing = Timing
   return(SelectedConfiguration)
 }

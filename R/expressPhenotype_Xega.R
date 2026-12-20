@@ -37,7 +37,7 @@ expressPhenotype_Xega = function(Genotype, Environment, Validate = TRUE) {
   # These scores let different structures compete even when Lambda=0.
   # Repair all active weights with the same lower bound. Lambda controls only fitness.
   # Optional expression genes select components. This decoder does not remove small weights.
-  # In original mode, SelectMixtureXega checks small optional components by BIC after evolution.
+  # With DE_GAfitness, SelectMixtureXega checks small optional components by BIC after evolution.
   #
   # Source: GA weight repair method.
 

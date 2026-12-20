@@ -2,11 +2,29 @@
 
 Fit a finite mixture model to one numeric variable in R. Combine Gaussian, log-normal and Student's t components in the same model. Use the Shiny interface to adjust a model, or fit it from an R script.
 
-[Introduction](#1-introduction) · [Installation](#2-installation) · [Additional resources](#3-additional-resources) · [References](#4-references) · [Citation](#5-citation)
+[Introduction](#1-introduction) · [Search strategies](#search-strategies) · [Installation](#2-installation) · [Additional resources](#3-additional-resources) · [References](#4-references) · [Citation](#5-citation)
 
 ## 1. Introduction
 
-A distribution can have a narrow peak and a second peak with a long right tail. In this example, a Gaussian component describes the first peak. A right-skewed log-normal component describes the second. The vertical line marks the Bayes decision boundary where the two weighted component densities cross.
+### Search strategies
+
+The number of components and their distribution families define the structure of a mixture. We either select this structure from the data or specify it in advance and optimize the parameters.
+
+For component selection, we use **Normalized Density Error and Overlap (NDO)**. The two terms have equal weight.
+
+| Strategy | Role in our analyses | How it works |
+| --- | --- | --- |
+| `DE_NDO_withLocalSearch` | **Component selection** | Differential evolution (DE) selects the number and families of the components and estimates their parameters. A local search refines the most promising models. |
+| `GAfitness` | **Parameter optimization** | A genetic algorithm (GA) fits the component weights and distribution parameters for a specified mixture structure. |
+| `DE_GAfitness` | **Reference comparison** | We compare this DE search with `GAfitness` for the same fixed mixture structure. Both use the GA fitness function. |
+
+Both DE strategies are options in [`SelectMixtureXega()`](man/SelectMixtureXega.Rd). We use `GAfitness` as a short name for the fit with [`GA4Mixture()`](man/GA4Mixture.Rd).
+
+### A two-component example
+
+Suppose we choose a Gaussian component for a narrow peak and a right-skewed log-normal component for a second peak with a long right tail. This choice fixes the mixture structure. The parameters to estimate are the component weights, locations and spreads.
+
+In the Shiny example below, we supply these parameters directly. The vertical line marks the Bayes decision boundary where the two weighted component densities cross.
 
 ![AdaptLGT in Shiny with two components, a mixture density in red and a Bayes decision boundary near 3.23.](images/AdaptLGTShiny.png)
 
@@ -66,7 +84,7 @@ install.packages("remotes")
 remotes::install_github("Mthrun/AdaptLGT")
 ```
 
-The optional combined search in `SelectMixtureXega()` requires [FCPS 1.5.1 or later](https://github.com/Mthrun/FCPS) and **Ckmeans.1d.dp**. To use this search, install both packages. You can skip this step for the Shiny example.
+The optional `DE_NDO_withLocalSearch` mode in `SelectMixtureXega()` requires [FCPS 1.5.1 or later](https://github.com/Mthrun/FCPS) and **Ckmeans.1d.dp**. To use this search, install both packages. You can skip this step for the Shiny example.
 
 ```r
 install.packages("Ckmeans.1d.dp")
@@ -78,6 +96,15 @@ remotes::install_github("Mthrun/FCPS")
 - Run `help(package = "AdaptLGT")` in R to open the function index.
 - See the [component parameters](man/DistParams.Rd) and the [version history](NEWS).
 - To reuse a Gaussian mixture from [AdaptGauss](https://github.com/Mthrun/AdaptGauss), pass its model to [`FromAdaptGauss()`](man/FromAdaptGauss.Rd). This converts the parameters without fitting the model again.
+
+<details>
+<summary>Source code for the three strategies in AdaptLGT 1.6.2</summary>
+
+- [Differential evolution](https://github.com/Mthrun/AdaptLGT/blob/8b270f4774d7225fbaf050a957b40626845012a6/R/SelectMixtureXega.R#L742-L1612) and [the genetic algorithm](https://github.com/Mthrun/AdaptLGT/blob/8b270f4774d7225fbaf050a957b40626845012a6/R/GA4Mixture.R#L1-L151)
+- [Fitness function shared by `GAfitness` and `DE_GAfitness`](https://github.com/Mthrun/AdaptLGT/blob/8b270f4774d7225fbaf050a957b40626845012a6/R/fitnessMixture.R#L1-L75)
+- [NDO score](https://github.com/Mthrun/AdaptLGT/blob/8b270f4774d7225fbaf050a957b40626845012a6/R/combinedSearch.R#L56-L76) and [local search](https://github.com/Mthrun/AdaptLGT/blob/8b270f4774d7225fbaf050a957b40626845012a6/R/combinedSearch.R#L452-L487)
+
+</details>
 
 ## 4. References
 

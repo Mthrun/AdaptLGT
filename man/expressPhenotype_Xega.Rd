@@ -48,7 +48,8 @@ scores of at least \code{0.5} propose active ComponentGeneblocks; descending sco
 pre-pruning component-count limits. Weights are repaired jointly to sum to one,
 with the same \code{WeightFloor} for all active components. Lambda does not
 change expression or weight repair. This decoder does not remove small weights;
-\code{SelectMixtureXega} tests optional removals by BIC after evolution in original mode.
+\code{SelectMixtureXega} tests optional removals by BIC after evolution
+when \code{Search="DE_GAfitness"}.
 % STANDARDIZE REPAIR: use one numerical weight kernel without sharing genotype interpretation.
 Repair uses the same native numerical kernel as the GA chromosome/population
 repairs. Only offered weight scores, active floors and upper bounds of one

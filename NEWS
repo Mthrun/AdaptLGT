@@ -3,6 +3,10 @@ Development changes after 1.6.2
   For the mode that uses Normalized Density Error and Overlap (NDO) with local
   search, rename "combined" to DE_NDO_withLocalSearch.
   Both earlier names remain valid. Settings$Search records the current name.
+- Give each NDO start its own random stream. For a fixed seed, changing only
+  the generation limit preserves both initial populations. Fits can differ
+  from earlier builds with the same seed. NDO diagnostic columns now record
+  the full random states as text. Settings$Seed retains the numeric seed.
 - Default to at least two active components in DE_NDO_withLocalSearch. Keep the single-family density reference.
 - Report elapsed times by phase and omit the raw observation vector from island tasks.
 - Add PlotXegaConvergence for island fitness, structure counts, component counts and within-epoch gains.

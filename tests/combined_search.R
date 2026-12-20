@@ -43,6 +43,18 @@ stopifnot(identical(GAfitness$Settings$Search, "DE_GAfitness"),
           identical(GAfitness[Fields], EarlierGA[Fields]),
           identical(Combined[Fields], EarlierNDO[Fields]))
 
+# The second NDO start must follow the first stream, regardless of the epoch count.
+RNGkind("L'Ecuyer-CMRG")
+set.seed(Short$Seed)
+Stream = .Random.seed
+Initial = Combined$InitialPopulation$Individuals
+for (Start in 1:2) {
+  Stream = parallel::nextRNGStream(Stream)
+  E = Combined$AllEpochs[Combined$AllEpochs$Restart == Start, ]
+  stopifnot(all(Initial$InitializationSeed[Initial$Restart == Start] == paste(Stream, collapse = ",")),
+            E$Seed[1L] == paste(parallel::nextRNGSubStream(Stream), collapse = ","))
+}
+
 Final = Score(Combined$DistParams, Combined$FitnessData$CombinedPrepared)
 stopifnot(isTRUE(all.equal(-Final$Loss, Combined$Fitness, tolerance = 1e-12)),
           is.finite(Combined$Fitness), Combined$EvaluationCounts$Local <= 500)

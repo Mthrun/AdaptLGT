@@ -58,7 +58,9 @@ SelectMixtureXega(Data, DisTypes=NULL, Types=NULL, OptionalDisTypes=NULL,
   \item{MigrationRate}{(Optional) Migrating island fraction [0,1), default 0.1; 0 disables it.}
   \item{ScaleFactor}{(Optional) DE mutation multiplier (0,2], default 0.6.}
   \item{CrossoverSwap}{(Optional) DE coordinate-swap probability (0,1), default 0.5.}
-  \item{Seed}{(Optional) NULL or nonnegative integer; preassigned task seeds.}
+  \item{Seed}{(Optional) Nonnegative integer. With \code{NULL} (default), the current
+  random number generator supplies the search seed in NDO mode or the task seeds
+  in GA fitness mode. Use \code{Settings$Seed} to repeat an NDO search.}
   \item{MaxModels}{(Optional) Initialization structure-count limit, default 1000.}
   \item{Verbose}{(Optional) TRUE/1 (default): master epoch progress, fitness/error and current Lambda; 2 also prints worker generation progress. FALSE/0 suppresses progress, not errors/warnings.}
   \item{nrCores}{(Optional) Worker count, capped at \code{NrIslands}. \code{NULL} selects \code{max(1,detectCores()-1)} in GA fitness mode and one worker in NDO mode.}
@@ -115,6 +117,13 @@ components by default and a 1 percent weight floor. Required components are
 currently unsupported in this mode; the allowed families are n/t/lnls/lnrs.
 Two starts and four islands are required. Generation and local budgets can be
 reduced explicitly for technical checks.
+
+Each NDO start uses a separate L'Ecuyer-CMRG stream. Each island and migration
+task uses its own substream. With a fixed \code{Seed}, changing only
+\code{Generations} preserves both initial populations and the random draws
+for shared complete epochs. The diagnostic columns \code{InitializationSeed},
+\code{Seed} and \code{MigrationSeed} store each NDO state as a string of
+seven comma-separated integers. GA fitness mode retains integer task seeds.
 
 Histogram classes are bounded between 40 and 120 for every dataset, using
 actual observation counts without the sparse-bin PDE replacement. Spread is at least two class widths or 0.001 times the data range, whichever is larger. Its upper bound is the maximum of one fifth of the data range, four

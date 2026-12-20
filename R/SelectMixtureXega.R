@@ -72,6 +72,7 @@
   # Task                 Island, Seed, GenerationStart, EpochGenerations and
   #                      Population (list of xega individuals; NEVER NULL), and
   #                      Reevaluate (TRUE after a change in Lambda).
+  #                      Seed is an integer or an NDO random state [1:7].
   # Environment          Shared layout/target and CURRENT epoch Lambda.
   # Evolution            ScaleFactor, CrossoverSwap, Verbose.
   # ExpressPhenotype     Repeated genotype decoder, passed explicitly to workers.
@@ -100,7 +101,11 @@
   # Seed this island/epoch task explicitly. Its result does not depend on which
   # worker executes it; the master preassigns distinct seeds before dispatch.
   RNGkind("L'Ecuyer-CMRG")
-  set.seed(Task$Seed)
+  if (length(Task$Seed) == 1L) {
+    set.seed(Task$Seed)
+  } else {
+    assign(".Random.seed", Task$Seed, envir = .GlobalEnv)
+  }
   # Choose the worker report level before constructing the operator list.
   # Master-only progress (Verbose=1) does not enable per-generation worker output.
   if (Evolution$Verbose == 2L) {
@@ -433,8 +438,8 @@
   # PopulationSize       Actual total across all islands, not per composition.
   #                      The caller ensures it can represent every allowed structure.
   # Lambda               Initial fitness coefficient; it does not affect weights.
-  # Seed                 Preassigned initialization seed. The caller selects the
-  #                      RNG kind; SelectMixtureXega uses L'Ecuyer-CMRG.
+  # Seed                 Initialization seed or NDO random state [1:7].
+  #                      SelectMixtureXega uses L'Ecuyer-CMRG.
   # CentersByK           (Optional) Training centers [1:k] for each count k in the second
   #                      start of the Normalized Density Error and Overlap (NDO) search
   #                      (default NULL).
@@ -473,7 +478,11 @@
   # Expression needs the fixed layout and current Lambda, not a prepared PDE.
   Environment = c(GenotypeLayout, list(Lambda = Lambda))
 
-  set.seed(Seed)
+  if (length(Seed) == 1L) {
+    set.seed(Seed)
+  } else {
+    assign(".Random.seed", Seed, envir = .GlobalEnv)
+  }
   # Give compositions nearly equal initial representation (counts differ by at
   # most one), then shuffle individuals across islands. No fixed quota survives DE.
   ModelOrder = sample.int(NrStructures)
@@ -601,7 +610,7 @@
   #                      All islands must share one layout, target and current Lambda.
   # NrMigrants           Number copied from each sender; resolved by the caller.
   # NrElite              Number of receiving-island residents protected from replacement.
-  # Seed                 Preassigned seed for migration sampling on the master.
+  # Seed                 Integer seed or NDO random state [1:7] for migration.
   #
   # OUTPUT
   # IslandPopulations    [1:NrIslands] Complete populations named by island number.
@@ -624,7 +633,11 @@
   if (NrIslands < 2L || NrMigrants == 0L) return(IslandPopulations)
   # SelectMixtureXega uses equally sized island subpopulations.
   IslandPopulationSize = length(IslandPopulations[[1L]])
-  set.seed(Seed)
+  if (length(Seed) == 1L) {
+    set.seed(Seed)
+  } else {
+    assign(".Random.seed", Seed, envir = .GlobalEnv)
+  }
   # Represent each island by the component density curves of its current best
   # phenotype. Different islands may have different numbers and types of components.
   Densities = vector("list", NrIslands)
@@ -812,7 +825,9 @@ SelectMixtureXega = function(
   # MigrationRate        (Optional) Migrating island fraction [0,1), default 0.1; 0 disables it.
   # ScaleFactor          (Optional) DE mutation multiplier (0,2], default 0.6.
   # CrossoverSwap        (Optional) DE coordinate-swap probability (0,1), default 0.5.
-  # Seed                 (Optional) NULL or nonnegative integer; preassigned task seeds.
+  # Seed                 (Optional) Nonnegative integer. NULL (default) uses the current RNG
+  #                      to draw the seed in NDO mode or the task seeds in GA fitness mode.
+  #                      Each NDO start has its own stream, independent of Generations.
   # MaxModels            (Optional) Initialization structure-count limit, default 1000.
   # Verbose              (Optional) TRUE/1 (default): master epoch progress, fitness/error and
   #                      current Lambda; 2 also prints worker generation progress.
@@ -871,6 +886,8 @@ SelectMixtureXega = function(
   #                      Lambda labels identify the objective used in each row.
   # AllEpochs, AllRuns   Task seeds, Lambda and fitness. AllEpochs also gives completed
   #                      generations and StartFitness for each island and epoch.
+  #                      NDO seed columns store each state as seven comma-separated integers.
+  #                      Settings$Seed stores the single seed for the search.
   # Timing               List of elapsed seconds on the master. Preparation includes the
   #                      target and reference. Initialization includes both starts if used.
   #                      Evolution includes worker communication. Migration and LocalSearch
@@ -1136,6 +1153,7 @@ SelectMixtureXega = function(
   # Fitness preparation is shared, never redone with different island seeds.
   RNGkind("L'Ecuyer-CMRG")
   if (!is.null(Seed)) set.seed(Seed)
+  if (Combined) StartStream = get(".Random.seed", envir = .GlobalEnv)
 
   # Prepare one histogram or PDE target on the master for all islands.
   if (Combined) {
@@ -1221,7 +1239,7 @@ SelectMixtureXega = function(
 
   # Send only the layout and prepared target to each island. Keep Data on the master.
   Environment = c(GenotypeLayout, FitnessData)
-  TaskSeeds = sample.int(.Machine$integer.max, NrTasks, replace = FALSE)
+  if (!Combined) TaskSeeds = sample.int(.Machine$integer.max, NrTasks, replace = FALSE)
   SeedIndex = 0L
   # With only one epoch there is no later generation that could use migrants.
   if (MigrationEnabled && MigrationIter >= EffectiveGenerations)
@@ -1288,11 +1306,21 @@ SelectMixtureXega = function(
   for (Restart in seq_len(Restarts)) {
     PhaseStart = proc.time()[["elapsed"]]
     Environment$Lambda = LambdaSchedule[1L]
+    if (Combined) {
+      # Advance from the start state, independent of the number of epochs.
+      StartStream = parallel::nextRNGStream(StartStream)
+      TaskSeeds = vector("list", NrTasks / Restarts)
+      TaskSeeds[[1L]] = StartStream
+      # Reserve one substream per island and one for migration in each epoch.
+      for (J in seq_len(length(TaskSeeds) - 1L))
+        TaskSeeds[[J + 1L]] = parallel::nextRNGSubStream(TaskSeeds[[J]])
+      SeedIndex = 0L
+    }
     # Initialize the ENTIRE mixed population ONCE, before any DE updates.
     # Balanced structure IDs fill the population, then random assignment mixes
     # them across islands. This seed balance is NOT preserved by selection.
     SeedIndex = SeedIndex + 1L
-    InitializationSeed = TaskSeeds[SeedIndex]
+    InitializationSeed = TaskSeeds[[SeedIndex]]
     CentersByK = NULL
     if (Combined && Restart == 2L) {
       CentersByK = list()
@@ -1310,7 +1338,8 @@ SelectMixtureXega = function(
     Population = Initial$Population
     # Use contiguous blocks of shuffled individuals as islands. Metadata and
     # genotype rows share this order, which is reused when selecting the final winner.
-    InitialRows[[Restart]] = list(Restart = Restart, InitializationSeed = InitializationSeed,
+    InitialRows[[Restart]] = list(Restart = Restart,
+      InitializationSeed = if (Combined) paste(InitializationSeed, collapse = ",") else InitializationSeed,
       Island = rep(seq_len(NrIslands), each = IslandPopulationSize),
       IndividualID = rep(seq_len(IslandPopulationSize), NrIslands),
       ModelID = InitialModelIDs, Model = ModelLabels[InitialModelIDs])
@@ -1343,7 +1372,7 @@ SelectMixtureXega = function(
       # Pass the EXISTING population to each task, with its global generation offset.
       # The Reevaluate flag applies to every parent, elite and migrant on that island.
       for (Island in seq_len(NrIslands)) Tasks[[Island]] = list(Island = Island,
-        Seed = EpochSeeds[Island], GenerationStart = GenerationCounter,
+        Seed = EpochSeeds[[Island]], GenerationStart = GenerationCounter,
         EpochGenerations = EpochGenerations, Population = IslandPopulations[[Island]],
         Reevaluate = LambdaChanged)
       # Sequential and PSOCK paths call the same repeated island function.
@@ -1362,6 +1391,8 @@ SelectMixtureXega = function(
       GenerationCounter = GenerationCounter + EpochGenerations
       PopulationCounts = integer(NrStructures)
       BestEpochFitness = -Inf
+      MigrationLabel = EpochSeeds[[NrIslands + 1L]]
+      if (Combined) MigrationLabel = paste(MigrationLabel, collapse = ",")
       for (Individual in IslandResults) {
         if (Combined) KArchive = .combinedArchive(KArchive,Individual,GenotypeLayout,Restart,GenerationCounter)
         IslandPopulations[[Individual$Island]] = Individual$Population
@@ -1373,8 +1404,9 @@ SelectMixtureXega = function(
           Epoch = Epoch, Lambda = Environment$Lambda, Reevaluated = LambdaChanged,
           Evaluations=Individual$Evaluations, DirectEvaluations=Individual$DirectEvaluations,
           ScaleFactor=Individual$ScaleFactor, CrossoverSwap=Individual$CrossoverSwap,
-          Island = Individual$Island, Seed = Individual$Seed,
-          MigrationSeed = EpochSeeds[NrIslands + 1L], Generations = GenerationCounter,
+          Island = Individual$Island,
+          Seed = if (Combined) paste(Individual$Seed, collapse = ",") else Individual$Seed,
+          MigrationSeed = MigrationLabel, Generations = GenerationCounter,
           Structures = length(unique(Individual$PopulationModelIDs[Individual$PopulationModelIDs > 0L])),
           StartFitness = Individual$StartFitness,
           Fitness = Individual$Fitness, SimilarityError = -Individual$Fitness)
@@ -1400,7 +1432,7 @@ SelectMixtureXega = function(
       if (MigrationEnabled && GenerationCounter < EffectiveGenerations) {
         PhaseStart = proc.time()[["elapsed"]]
         IslandPopulations = .migratePopulation(Data, IslandResults,
-          NrMigrants, NrElite, EpochSeeds[NrIslands + 1L])
+          NrMigrants, NrElite, EpochSeeds[[NrIslands + 1L]])
         Timing$Migration = Timing$Migration + (proc.time()[["elapsed"]] - PhaseStart)
       }
 
@@ -1418,7 +1450,8 @@ SelectMixtureXega = function(
       FinalModelIDs[Rows] = Individual$PopulationModelIDs
       FinalFitness[Rows] = Individual$PopulationFitness
       AllRuns[[length(AllRuns) + 1L]] = list(Restart = Restart,
-        Island = Individual$Island, Seed = Individual$Seed,
+        Island = Individual$Island,
+        Seed = if (Combined) paste(Individual$Seed, collapse = ",") else Individual$Seed,
         Lambda = Environment$Lambda, Fitness = Individual$Fitness, Loss = -Individual$Fitness)
     }
     # Label invalid phenotypes with NA in the model-name column, retaining their

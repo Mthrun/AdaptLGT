@@ -15,9 +15,16 @@ PlotXegaConvergence(Fit)
 }
 \details{
 Each start has its own generation axis. Panel A shows the best fitness on
-each island. Open points show incoming fitness. Filled points show fitness
-at the end of the epoch. A larger value indicates a better fit for the same
-objective. Compare fitness only at the same value of Lambda.
+each island. Open circles show incoming fitness when available. Short vertical
+marks show fitness at the end of each epoch. The marks are offset horizontally
+by island to show coincident values. The lines use the recorded generations.
+Higher fitness is better. Compare fitness only at the same value of Lambda.
+
+Each row below the curves represents one island. Each cell shows the best
+fitness across islands minus the best fitness on that island at the end of
+the same epoch and start. The darkest cells identify all leaders, including
+ties. Read each threshold as the upper limit of the next interval. The last
+class contains all larger gaps.
 
 Panel B counts distinct active family compositions across all islands.
 Panel C counts individuals by their number of components. Both panels
@@ -30,6 +37,13 @@ Lambda, BIC removal and local refinement. It does not estimate a causal
 effect of migration. For older results without \code{StartFitness}, the
 function uses the preceding epoch in the same start if Lambda is unchanged.
 Missing comparisons have value \code{NA} and no point.
+
+Panels A and D use \code{DataVisualizations::SignedLog}. Axis labels and
+returned values retain the original units. Panel A transforms fitness directly.
+Panel D first divides each gain by the same scale factor across all starts.
+The factor is one tenth of the largest power of ten at or below the smallest
+nonzero absolute gain. This separates small gains from zero. If all gains
+are zero or missing, the factor is one.
 }
 \value{
 The function draws four panels on the current graphics device and restores

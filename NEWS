@@ -1,4 +1,6 @@
 Development changes after 1.6.2
+- Start the GUI with Xega NDO, 12 + 1 initialization and early stopping.
+  The optimization button still uses GA4Mixture. SelectMixtureXega defaults to EarlyStop=FALSE.
 - Rename the default search mode in SelectMixtureXega from "original" to DE_GAfitness.
   For the mode that uses Normalized Density Error and Overlap (NDO) with local
   search, rename "combined" to DE_NDO_withLocalSearch.

@@ -16,7 +16,7 @@ SelectMixtureXega(Data, DisTypes=NULL, Types=NULL, OptionalDisTypes=NULL,
     FitnessFunction="chisquare", BinningMethod="FD", Rho=0, Lambda=0,
     ParetoRadiusOrPDE=NULL, LambdaStart=Lambda, LambdaEnd=Lambda, WeightFloor=0.01,
     Search=c("DE_GAfitness", "DE_NDO_withLocalSearch", "original", "combined"),
-    LocalBudget=50000L)
+    LocalBudget=50000L, EarlyStop=FALSE)
 }
 \arguments{
   \item{Search}{(Optional) \code{"DE_GAfitness"} (default, GA fitness mode)
@@ -28,6 +28,11 @@ SelectMixtureXega(Data, DisTypes=NULL, Types=NULL, OptionalDisTypes=NULL,
   In the source code, \code{.combinedScore} evaluates NDO.
   The function \code{.combinedLocalSearch} performs the local search.}
   \item{LocalBudget}{(Optional) Upper limit on additional candidate evaluations for NDO mode, an integer of at least 10 (default 50000 in total). The two best archived candidates with different component counts share this budget; a sole available count receives all of it. Within each candidate's share, ten percent refine the parent, forty percent are shared by admissible split proposals, and the remaining family budget is divided between passes before and after splitting. Integer remainders are retained. Invalid proposals count. Unavailable proposals allocate their budget to the parent. Unused calls are never transferred between proposals. Unused in GA fitness mode.}
+  \item{EarlyStop}{(Optional) Logical scalar. \code{FALSE} (default) uses all generations.
+  \code{TRUE} enables early stopping in NDO mode. It also enables 12 + 1 initialization
+  for 400 individuals, component counts 2 to 9 and the default family pool
+  (four \code{"n"} and two each of \code{"lnls"}, \code{"lnrs"} and \code{"t"}).
+  Other populations retain balanced initialization with early stopping.}
   \item{Data}{\code{[1:N]} Finite numeric vector with at least two distinct values.}
   \item{DisTypes}{(Optional) \code{[1:r]} Character vector of r required components. Each copy remains active.
   Repeat codes for multiple copies. The default \code{NULL} requires none. GA fitness mode accepts
@@ -88,6 +93,8 @@ SelectMixtureXega(Data, DisTypes=NULL, Types=NULL, OptionalDisTypes=NULL,
   \item{\code{Pruning}}{In GA fitness mode, BIC before and after removal, relative tolerance and accepted steps. The steps include the chromosome block IDs and removed weights.}
   \item{\code{ModelTable}}{Summary of the final evolutionary population.}
   \item{\code{Settings$Search}}{The current search name, even if the caller used an earlier name.}
+  \item{\code{Settings$EarlyStop}}{The selected stopping option in NDO mode.
+  \code{Settings$Generations} gives the limit. \code{AllEpochs$Generations} records actual progress per start.}
   \item{\code{AllEpochs}}{One row per start, epoch and island. \code{StartFitness} and
   \code{Fitness} give the best fitness before and after the evolutionary steps at the same Lambda.}
   \item{\code{PopulationHistory}}{Counts per structure and start at generation zero and each
@@ -158,6 +165,18 @@ best already evaluated genotype for each component count across all islands
 and both starts. Exact archive ties retain the first encountered candidate.
 The master uses the same cached island results in serial and parallel execution. The unevaluated initial population contributes
 no candidates.
+
+With 12 + 1 initialization, each start assigns three individuals to each of 129
+structures. For triples with more than one family, the search replaces duplicate
+orders and uses 12 of the 13 remaining places to cover all 61 allowed orders by component mode.
+The last place adds a second \code{lnls + n + lnrs} in that order.
+
+With \code{EarlyStop=TRUE}, rank component counts at each epoch boundary by their best fitness so far
+in the current start. Smaller counts win ties. Stop that start when the same
+two counts keep their ranks and both fitness gains are strictly below
+\eqn{10^{-7}} in each of three consecutive epochs. A change of rank or count
+resets the counter. Otherwise the generation limit applies. The local search
+still uses the joint archive and the same budget.
 
 After evolution, the two archived candidates with lowest loss and different
 component counts share the local evaluation budget. For each candidate,

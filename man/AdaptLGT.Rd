@@ -5,7 +5,7 @@
 composed of Log-normal, Gaussian and t distribution types.}
 \usage{
 AdaptLGT(Data, DistParams=NULL, ParetoRadius=NaN, LowerBoundData=NaN,
-    UpperBoundData=NaN, Config=NULL, HotStart="Island+Regularization", DisTypes=NULL)
+    UpperBoundData=NaN, Config=NULL, HotStart="Xega", DisTypes=NULL)
 }
 \arguments{
   \item{Data}{\code{[1:N]} Numeric observations. The GUI removes nonfinite values.}
@@ -19,10 +19,14 @@ AdaptLGT(Data, DistParams=NULL, ParetoRadius=NaN, LowerBoundData=NaN,
   \item{LowerBoundData}{(Optional) Inclusive lower observation limit. \code{NaN} (default) uses the sample minimum.}
   \item{UpperBoundData}{(Optional) Inclusive upper observation limit. \code{NaN} (default) uses the sample maximum.}
   \item{Config}{(Optional) \code{NULL} (default) or a configuration containing \code{DistParams} and optional component-aligned \code{LowerBounds}/\code{UpperBounds} \code{[1:k]}. Use only one of \code{Config}, \code{DisTypes} or \code{DistParams}. Old triples must first be converted with \code{AsDistParams}.}
-  \item{HotStart}{(Optional) \code{"Island+Regularization"} (default) fits a component pool on GA islands.
+  \item{HotStart}{(Optional) \code{"Xega"} (default) calls \code{\link{SelectMixtureXega}}
+  with \code{Search="DE_NDO_withLocalSearch"} and \code{EarlyStop=TRUE}.
+  This start requires \pkg{FCPS} 1.5.1 or later, \pkg{Ckmeans.1d.dp} and at least nine distinct values.
+  \code{"Island+Regularization"} fits a component pool on GA islands.
   \code{"Regularization"} fits one pool and removes low-weight components.
   \code{"BIC"} selects the lowest BIC. \code{"BIC+OverlapError"} minimizes weighted BIC per observation plus the weighted maximum overlap error of the bin probabilities.
-  \code{"None"} skips the initial fit. A supplied model or type-only request overrides this setting. See \link{GA4Mixture}.}
+  \code{"None"} skips the initial fit. A supplied model or type-only request overrides this setting.
+  The optimization button uses \code{\link{GA4Mixture}} for the displayed model.}
   \item{DisTypes}{(Optional) \code{NULL} (default) or a character vector \code{[1:k]} of requested families.
   Repeat codes to select multiple components of one family. Use this type-only request without \code{Config} or \code{DistParams}.
   The optimizer retains the component block order internally.

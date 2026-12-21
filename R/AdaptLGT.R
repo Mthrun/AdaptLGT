@@ -5,7 +5,7 @@ AdaptLGT = function(Data,
                     LowerBoundData=NaN,
                     UpperBoundData=NaN,
                     Config=NULL,
-                    HotStart="Island+Regularization",
+                    HotStart="Xega",
                     DisTypes=NULL){
 
   # V=AdaptLGT(Data);
@@ -26,12 +26,14 @@ AdaptLGT = function(Data,
   # Config              (Optional) NULL (default) or a list with DistParams and optional LowerBounds
   #                     and UpperBounds [1:k] in model order. See CreateDefaultConfig or
   #                     use the configuration returned by this function.
-  # HotStart            (Optional) "Island+Regularization" (default) fits a component pool on GA islands.
+  # HotStart            (Optional) "Xega" (default) uses NDO with EarlyStop and local search.
+  #                     "Island+Regularization" fits a component pool on GA islands.
   #                     "Regularization" fits one pool and removes low-weight components.
   #                     "BIC" selects the candidate with the lowest BIC.
   #                     "BIC+OverlapError" minimizes weighted BIC per observation plus
   #                     weighted overlap error. "None" skips the initial fit.
   #                     A supplied model or type vector overrides this setting.
+  #                     The optimization button uses GA4Mixture for the displayed model.
   # DisTypes            (Optional) NULL (default) or [1:k] character vector for a fixed composition.
   #                     Repeat codes for multiple components of the same family.
   #                     "n" - normal (Gaussian)
@@ -311,8 +313,8 @@ AdaptLGT = function(Data,
         stopApp(NULL)
       }
 
-      if(!(hotStartType %in% c("None", "BIC", "BIC+OverlapError", "Regularization", "Fixed", "Island+Regularization"))) {
-        message("Error: Did not recognize HotStart-Method. Options are: 'None', 'BIC', ''Regularization', 'BIC+OverlapError'")
+      if(!(hotStartType %in% c("Xega", "None", "BIC", "BIC+OverlapError", "Regularization", "Fixed", "Island+Regularization"))) {
+        message("Unknown HotStart. Use 'Xega', 'Island+Regularization', 'None', 'BIC', 'Regularization' or 'BIC+OverlapError'.")
         stopApp(NULL)
 
       }
@@ -1196,8 +1198,10 @@ AdaptLGT = function(Data,
             data_tmp = data_tmp[data_tmp > l & data_tmp < u]
           }
 
-          # If DisTypes are given by the user, but without parametrization, then optimize with these DisTypes
-          if(hotStartType == "Fixed") {
+          # A fixed composition uses the GA. Xega supplies only the automatic starting model.
+          if(hotStartType == "Xega") {
+            optRes = SelectMixtureXega(data_tmp, Search = "DE_NDO_withLocalSearch", EarlyStop = TRUE)
+          } else if(hotStartType == "Fixed") {
             # If noncentral t distribution is used, cap number of bins at 40, to expensive to calculate else.
             if("tn" %in% names(DistParams) && optBinNr > 40) optBinTmp = 40
             else optBinTmp = optBinNr

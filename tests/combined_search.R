@@ -43,6 +43,12 @@ stopifnot(identical(GAfitness$Settings$Search, "DE_GAfitness"),
           identical(GAfitness[Fields], EarlierGA[Fields]),
           identical(Combined[Fields], EarlierNDO[Fields]))
 
+# A custom pool keeps its initial population. Two epochs cannot trigger the stop.
+ShortStop = do.call(SelectMixtureXega, c(Short, list(Search = "DE_NDO_withLocalSearch", EarlyStop = TRUE)))
+stopifnot(!Combined$Settings$EarlyStop, ShortStop$Settings$EarlyStop,
+          identical(ShortStop$InitialPopulation, Combined$InitialPopulation),
+          identical(ShortStop[Fields], Combined[Fields]))
+
 # The second NDO start must follow the first stream, regardless of the epoch count.
 RNGkind("L'Ecuyer-CMRG")
 set.seed(Short$Seed)

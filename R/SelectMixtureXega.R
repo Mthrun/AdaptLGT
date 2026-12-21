@@ -424,7 +424,8 @@
   return(GenotypeLayout)
 }
 
-.initializePopulation = function(Data, GenotypeLayout, PopulationSize, Lambda, Seed, CentersByK = NULL) {
+.initializePopulation = function(Data, GenotypeLayout, PopulationSize, Lambda, Seed, CentersByK = NULL,
+                                SeedTriples = FALSE) {
   # Initial=.initializePopulation(Data, GenotypeLayout, PopulationSize, Lambda, Seed);
   #
   # DESCRIPTION
@@ -443,6 +444,8 @@
   # CentersByK           (Optional) Training centers [1:k] for each count k in the second
   #                      start of the Normalized Density Error and Overlap (NDO) search
   #                      (default NULL).
+  # SeedTriples          (Optional) FALSE (default) balances compositions. TRUE seeds all 61
+  #                      three-component orders and one extra lnls + n + lnrs in the default NDO pool.
   #
   # OUTPUT
   # Population           [1:PopulationSize] List of xega individuals with evaluated=FALSE.
@@ -450,7 +453,7 @@
   # ModelIDs             Assigned structure ID for each individual/matrix row.
   #
   # DETAILS
-  # Structure counts differ by at most one before evolution. A random permutation
+  # With SeedTriples=FALSE, structure counts differ by at most one. A random permutation
   # distributes these representatives across the subsequently created islands.
   # Dormant coordinates are initialized too, so DE may reactivate optional ComponentGeneblocks.
   # Initial and evolved weights use the same WeightFloor.
@@ -487,7 +490,9 @@
   # most one), then shuffle individuals across islands. No fixed quota survives DE.
   ModelOrder = sample.int(NrStructures)
   InitialModelIDs = rep(ModelOrder, length.out = PopulationSize)
-  InitialModelIDs = InitialModelIDs[sample.int(PopulationSize)]
+  Shuffle = sample.int(PopulationSize)
+  InitialModelIDs = InitialModelIDs[Shuffle]
+  if (SeedTriples) ModeOrder = character(PopulationSize)
   Population = vector("list", PopulationSize)
   Genotypes = matrix(0, PopulationSize, Environment$GenotypeLength)
   for (IndividualID in seq_len(PopulationSize)) {
@@ -585,12 +590,58 @@
     # Clip only possible rounding at [0,1] during encoding, then verify that
     # pruning/decoding still expresses the exact assigned generation-zero composition.
     Genotype = pmin(1, pmax(0, Genotype))
-    if (expressPhenotype_Xega(Genotype, Environment)$ModelID != InitialModelIDs[IndividualID])
+    Decoded = expressPhenotype_Xega(Genotype, Environment)
+    if (Decoded$ModelID != InitialModelIDs[IndividualID])
       stop("Initial genotype did not express its assigned structure.")
+    if (SeedTriples && NrComponents == 3L)
+      ModeOrder[IndividualID] = paste(names(Decoded$DistParams), collapse = "+")
     # Record the actual starting genotype, not just its intended composition.
     # Set evaluated=FALSE so xega computes its first score under the initial Lambda.
     Genotypes[IndividualID, ] = Genotype
     Population[[IndividualID]] = list(evaluated = FALSE, evalFail = FALSE, fit = 0, gene1 = Genotype)
+  }
+  if (SeedTriples) {
+    # Keep one of each observed order in the three complete rounds of 129 structures.
+    TripleIDs = which(lengths(CandidateStructures) == 3L)
+    Extra = order(Shuffle)[3L * NrStructures + seq_len(13L)]
+    Target = rep(NA_character_, PopulationSize)
+    Target[Extra[13L]] = "lnls+n+lnrs"
+    Permutations = rbind(c(1,2,3), c(1,3,2), c(2,1,3), c(2,3,1), c(3,1,2), c(3,2,1))
+    for (ID in ModelOrder[ModelOrder %in% TripleIDs]) {
+      Families = CandidateStructures[[ID]]
+      Orders = unique(apply(matrix(Families[Permutations], ncol = 3L), 1, paste, collapse = "+"))
+      if (length(Orders) == 1L) next
+      Base = which(Shuffle <= 3L * NrStructures & InitialModelIDs == ID)
+      Slots = Base[duplicated(ModeOrder[Base])]
+      if (length(Orders) == 6L) {
+        Slots = c(Slots, Extra[1:3])
+        Extra = Extra[-(1:3)]
+      }
+      Target[Slots] = setdiff(Orders, ModeOrder[Base])
+    }
+    # Draw triples on streams 3 and 4. Keep the first match for each requested order.
+    Triples = GenotypeLayout
+    Triples$CandidateStructures = CandidateStructures[TripleIDs]
+    Triples$NrStructures = length(TripleIDs)
+    Triples$ModelIDs = GenotypeLayout$ModelIDs[TripleIDs]
+    Triples$ModelIDs[] = seq_along(TripleIDs)
+    DrawSeed = parallel::nextRNGStream(parallel::nextRNGStream(Seed))
+    for (Batch in seq_len(20L)) {
+      Draw = .initializePopulation(Data, Triples, PopulationSize, Lambda, DrawSeed, CentersByK)
+      for (j in seq_len(PopulationSize)) {
+        Decoded = expressPhenotype_Xega(Draw$Genotypes[j, ], GenotypeLayout)
+        Slot = match(paste(names(Decoded$DistParams), collapse = "+"), Target)
+        if (is.na(Slot)) next
+        Genotypes[Slot, ] = Draw$Genotypes[j, ]
+        Population[[Slot]] = Draw$Population[[j]]
+        InitialModelIDs[Slot] = Decoded$ModelID
+        Target[Slot] = NA_character_
+        if (all(is.na(Target))) break
+      }
+      if (all(is.na(Target))) break
+      DrawSeed = parallel::nextRNGSubStream(DrawSeed)
+    }
+    if (any(!is.na(Target))) stop("Could not initialize all required three-component orders.")
   }
   # These are raw initialization records, not a formatted result table.
   return(list(Population = Population, Genotypes = Genotypes, ModelIDs = InitialModelIDs))
@@ -770,7 +821,7 @@ SelectMixtureXega = function(
     Rho = 0, Lambda = 0, ParetoRadiusOrPDE = NULL,
     LambdaStart = Lambda, LambdaEnd = Lambda, WeightFloor = 0.01,
     Search = c("DE_GAfitness", "DE_NDO_withLocalSearch", "original", "combined"),
-    LocalBudget = 50000L) {
+    LocalBudget = 50000L, EarlyStop = FALSE) {
   # V=SelectMixtureXega(Data, OptionalDisTypes=c("n", "n", "t"),
   #                    LambdaStart=0.1, LambdaEnd=0.05);
   #
@@ -859,6 +910,11 @@ SelectMixtureXega = function(
   #                      Earlier names "original" and "combined" still select these modes,
   #                      respectively. Settings$Search records the current name.
   # LocalBudget          (Optional) Maximum local evaluations in NDO mode (integer >= 10, default 50000).
+  # EarlyStop            (Optional) FALSE (default) uses all generations. TRUE stops each NDO
+  #                      start after three consecutive epochs with the same two leading K in
+  #                      the same order and both archived fitness gains below 1e-7 per epoch.
+  #                      TRUE also seeds 12 + 1 with the default pool, K = 2 to 9 and 400
+  #                      individuals. Other populations keep the balanced initialization.
   # ParetoRadiusOrPDE    (Optional) NULL (default), a positive radius or a list with kernels [1:g] and
   #                      paretoDensity [1:g] at the same g grid points in GA fitness mode.
   #                      The master prepares one target. Radius estimation uses up to 5000 observations.
@@ -899,7 +955,7 @@ SelectMixtureXega = function(
   # Settings             Shared budgets, LambdaSchedule and the two selection steps.
   #                      Selection/Initialization are output-only descriptions,
   #                      not input parameters or operator switches.
-  # SearchComplete       All requested epochs completed; NOT proof of an optimum.
+  # SearchComplete       Each start reached its generation limit or met the stopping rule.
   # LocalSearch          NDO mode proposals, acceptance and exact evaluation counts.
   # KArchive             NDO mode best cached candidate per K at epoch boundaries,
   #                      including final epochs; genotype, fitness and origin for replay.
@@ -912,7 +968,7 @@ SelectMixtureXega = function(
   # Component order does not distinguish structures: n+n+t and t+n+n are the
   # same structure. Individuals with that structure can have different parameters.
   #
-  # Across the COMPLETE initial population of each restart, each allowed structure
+  # With balanced initialization, each allowed structure in a start
   # receives approximately the same number of individuals: counts differ by at
   # most one. These are counts of INDIVIDUALS per structure, not component counts.
   # For P individuals and S structures, each has floor(P/S) or ceiling(P/S) members.
@@ -948,13 +1004,16 @@ SelectMixtureXega = function(
   if (Search == "original") Search = "DE_GAfitness"
   if (Search == "combined") Search = "DE_NDO_withLocalSearch"
   Combined = Search == "DE_NDO_withLocalSearch"
+  if (!is.logical(EarlyStop) || length(EarlyStop) != 1L || is.na(EarlyStop))
+    stop("EarlyStop must be TRUE or FALSE.")
+  if (EarlyStop && !Combined) stop('EarlyStop=TRUE requires Search="DE_NDO_withLocalSearch".')
   if (Combined) {
     if (!requireNamespace("FCPS", quietly=TRUE) || numeric_version(getNamespaceVersion("FCPS")) < "1.5.1" ||
         !requireNamespace("Ckmeans.1d.dp", quietly=TRUE))
       stop('Search="DE_NDO_withLocalSearch" requires FCPS >= 1.5.1 and Ckmeans.1d.dp.')
     if (length(DisTypes)) stop('DE_NDO_withLocalSearch supports optional n/t/lnls/lnrs components only.')
-    if (missing(OptionalDisTypes) && missing(Types))
-      OptionalDisTypes = c('lnls','lnls','lnrs','lnrs','n','n','n','n','t','t')
+    NDOPool = c('lnls','lnls','lnrs','lnrs','n','n','n','n','t','t')
+    if (missing(OptionalDisTypes) && missing(Types)) OptionalDisTypes = NDOPool
     if (missing(MinComponents)) MinComponents = 2L
     if (missing(MaxComponents)) MaxComponents = 9L
     if (is.null(PopulationSize)) PopulationSize = 400L
@@ -1071,6 +1130,8 @@ SelectMixtureXega = function(
         !all(DistributionTypes %in% c("n", "lnls", "lnrs", "t", "tn"))))
       stop("Supported distribution types: n, lnls, lnrs, t, tn.")
   DisTypes = as.character(DisTypes)
+  SeedTriples = EarlyStop && PopulationSize == 400L && MinComponents == 2L &&
+    MaxComponents == 9L && identical(sort(OptionalDisTypes), sort(NDOPool))
 
   # Verify the required xega API before creating workers or populations.
   # Package dependencies must be installed consistently; this is not an installer.
@@ -1298,6 +1359,7 @@ SelectMixtureXega = function(
   # after the search; no reporting object participates in survival or migration.
   AllEpochs = AllRuns = InitialRows = FinalRows = HistoryRows = list()
   KArchive = list()
+  CompletedGenerations = rep(EffectiveGenerations, Restarts)
   InitialGenotypes = FinalGenotypes = vector("list", Restarts)
   ModelLabels = GenotypeLayout$ModelLabels
 
@@ -1332,7 +1394,7 @@ SelectMixtureXega = function(
       }
     }
     Initial = .initializePopulation(Data, GenotypeLayout, ActualPopulationSize,
-      Environment$Lambda, InitializationSeed, CentersByK)
+      Environment$Lambda, InitializationSeed, CentersByK, SeedTriples = SeedTriples)
     InitialGenotypes[[Restart]] = Initial$Genotypes
     InitialModelIDs = Initial$ModelIDs
     Population = Initial$Population
@@ -1356,6 +1418,11 @@ SelectMixtureXega = function(
     }
     Timing$Initialization = Timing$Initialization + (proc.time()[["elapsed"]] - PhaseStart)
     GenerationCounter = 0L
+    if (EarlyStop) {
+      StartArchive = list()
+      Previous = numeric()
+      Low = 0L
+    }
     for (Epoch in seq_len(NrEpochs)) {
       PhaseStart = proc.time()[["elapsed"]]
       # Changing Lambda changes both the objective and possibly the active phenotype.
@@ -1395,6 +1462,7 @@ SelectMixtureXega = function(
       if (Combined) MigrationLabel = paste(MigrationLabel, collapse = ",")
       for (Individual in IslandResults) {
         if (Combined) KArchive = .combinedArchive(KArchive,Individual,GenotypeLayout,Restart,GenerationCounter)
+        if (EarlyStop) StartArchive = .combinedArchive(StartArchive,Individual,GenotypeLayout,Restart,GenerationCounter)
         IslandPopulations[[Individual$Island]] = Individual$Population
         PopulationCounts = PopulationCounts + tabulate(Individual$PopulationModelIDs, nbins = NrStructures)
         BestEpochFitness = max(BestEpochFitness, Individual$Fitness)
@@ -1426,7 +1494,16 @@ SelectMixtureXega = function(
           Environment$Lambda, sum(PopulationCounts > 0L), NrStructures, BestEpochFitness))
         flush.console()
       }
+      if (EarlyStop) {
+        # Compare the same two counts in rank order within this start. Break ties by smaller K.
+        Best = vapply(StartArchive, function(E) E$Fitness, numeric(1))
+        Top = head(Best[order(-Best, as.integer(names(Best)))], 2L)
+        Stable = length(Top) == 2L && identical(names(Top), names(Previous))
+        Low = if (Stable && all(Top - Previous < 1e-7)) Low + 1L else 0L
+        Previous = Top
+      }
       Timing$Evolution = Timing$Evolution + (proc.time()[["elapsed"]] - PhaseStart)
+      if (EarlyStop && Low >= 3L) break
       # Migration changes the next parents, not the score already reported for this
       # epoch. Skip it after the last update because there is no next epoch.
       if (MigrationEnabled && GenerationCounter < EffectiveGenerations) {
@@ -1439,6 +1516,7 @@ SelectMixtureXega = function(
     }
     # Save the actual final population of this restart. Every restart reaches the
     # same final Lambda, so these final scores can be compared across restarts.
+    if (EarlyStop) CompletedGenerations[Restart] = GenerationCounter
     FinalGenotypes[[Restart]] = matrix(0, ActualPopulationSize, Environment$GenotypeLength)
     FinalModelIDs = integer(ActualPopulationSize)
     FinalFitness = numeric(ActualPopulationSize)
@@ -1501,7 +1579,7 @@ SelectMixtureXega = function(
     stop("Final fitness does not match the cached score; inspect epoch reevaluation.")
   BestIndividual = list(Genotype = Genotype, Phenotype = Phenotype, Fitness = Fitness,
     Island = FinalMetadata$Island[WinnerRow], Restart = FinalMetadata$Restart[WinnerRow],
-    Generation = EffectiveGenerations, Lambda = FinalLambda)
+    Generation = CompletedGenerations[FinalMetadata$Restart[WinnerRow]], Lambda = FinalLambda)
   # Check small optional components on training data. Do not refit parameters.
   LocalSearch = NULL
   if (Combined) {
@@ -1646,9 +1724,12 @@ SelectMixtureXega = function(
   if (Combined) {
     SelectedConfiguration$KArchive=KArchive
     SelectedConfiguration$Settings$LocalBudget=LocalBudget
+    SelectedConfiguration$Settings$EarlyStop=EarlyStop
     SelectedConfiguration$Settings$IslandParameters=Evolution$IslandParameters
     SelectedConfiguration$Settings$Selection='lowest_normalized_histogram_area_loss_after_combined_local_search'
     SelectedConfiguration$Settings$Initialization='two starts; FCPS Ckmeans.1d.dp centers only in second start'
+    if (SeedTriples) SelectedConfiguration$Settings$Initialization = paste(
+      SelectedConfiguration$Settings$Initialization, "with 12 + 1 triple seeding in both starts")
     SelectedConfiguration$EvaluationCounts=list(
       Evolution=sum(SelectedConfiguration$AllEpochs$Evaluations)+2L+sum(SelectedConfiguration$AllEpochs$DirectEvaluations),
       Local=LocalSearch$Calls,Reference=CombinedPrepared$ReferenceCalls,

@@ -1,8 +1,8 @@
 Package: AdaptLGT
 Type: Package
 Title: Interactive fitting of mixture models
-Version: 1.6.2
-Date: 2026-12-20
+Version: 1.6.3
+Date: 2026-12-21
 Authors@R: c(person("Luca", "Brinkmann",role=c("aut","rev")),person("Michael", "Thrun", email= "m.thrun@gmx.net",role=c("aut","cre","cph"), comment = c(ORCID = "0000-0001-9542-5543")))
 Maintainer: Michael Thrun <m.thrun@gmx.net>
 Description: Interactive and non-interactive fitting of univariate mixture models
